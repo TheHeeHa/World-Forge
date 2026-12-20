@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: 22
       - run: if test -f package-lock.json; then npm ci; else npm install; fi
-      - run: npm run build -- --base=/world-forge/
+      - run: npm run build -- --base=/World-Forge/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
