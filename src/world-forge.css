@@ -202,3 +202,15 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:2px soli
 
 @media(max-width:1050px){.wf-workspace{grid-template-columns:minmax(380px,1fr) 9px var(--info-width,250px)}.wf-summary{display:none}.wf-actions button{font-size:0}.wf-actions button svg{width:15px}.dossier{width:min(350px,calc(100% - 24px))}}
 @media(max-width:780px){.wf-app{height:auto;min-height:100vh;overflow:visible}.wf-top{position:sticky;top:0;z-index:30}.wf-workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(660px,78vh) auto}.panel-resize-handle{display:none}.wf-stage{grid-column:1;grid-row:1}.wf-info{grid-column:1;grid-row:2;max-height:none;border-left:0;border-top:2px solid var(--wf-edge)}.wf-power-dock{left:5px;right:5px}.wf-power-dock nav button{min-width:58px;font-size:6px}.wf-dock-row{grid-template-columns:1fr 76px}.wf-dock-tools button{flex-basis:62px}.dossier{position:fixed;top:66px;right:8px;bottom:8px}.world-minimap{width:126px}.world-minimap canvas{height:76px}.wf-camera{bottom:145px}.wf-camera small{display:none}.wf-menu{padding:0}.wf-menu-card{width:100%;min-height:100vh;padding:24px 18px;border:0;grid-template-columns:1fr;grid-template-rows:auto auto auto auto auto auto;gap:18px}.map-grid{grid-template-columns:repeat(2,1fr)}.wf-saves{grid-column:1;grid-row:5;padding:18px 0 0;border-left:0;border-top:1px solid #344046}.wf-menu-card>footer{grid-row:6}.wf-title h1{font-size:52px}}
+
+.chron,.forgebar{background:#0e1b20f5;border:1px solid #456069;border-left:3px solid #69d9b6;color:#d6e7e4;font:13px/1.55 system-ui;padding:10px;margin-bottom:9px;overflow-wrap:anywhere}
+.chron summary{cursor:pointer;color:#96efd1;font-weight:650}
+.chron small,.forgebar small{display:block;color:#a5bfca;font-size:11px}
+.chron button,.chron select,.forgebar button,.forgebar select,.forgebar input,.law-panel select{background:#20333a;color:#e7f5f2;border:1px solid #516e74;border-radius:4px;padding:5px;margin:3px;font:12px system-ui;cursor:pointer}
+.chron button:hover,.forgebar button[aria-pressed=true]{background:#22594d;border-color:#75ebbe}
+.blood{padding:4px 8px;border-left:2px solid #f1cf76;color:#ffe199;margin:5px}
+.forgebar{position:absolute;bottom:134px;left:12px;max-width:min(490px,94%);z-index:5;box-shadow:0 3px 10px #0006}
+.beast{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-bottom:6px}
+.beast input[type=color]{width:36px;height:30px;padding:2px}
+.beast input[type=range]{width:92px;vertical-align:middle}
+

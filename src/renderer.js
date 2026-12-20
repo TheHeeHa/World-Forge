@@ -265,7 +265,7 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
     ctx.fillStyle = "rgba(10,14,12,.8)"; ctx.fillText(label, tx + 1, ty + 1); ctx.fillStyle = "#f5efcf"; ctx.fillText(label, tx, ty);
   }
   if (camera.zoom < 1.6) for (const faction of world.factions) {
-    const cities = world.cities.filter((city) => city.factionId === faction.id); if (!cities.length) continue;
+    if(faction.fallen)continue;const cities = world.cities.filter((city) => city.factionId === faction.id); if (!cities.length) continue;
     const fx = cities.reduce((sum, city) => sum + city.x, 0) / cities.length, fy = cities.reduce((sum, city) => sum + city.y, 0) / cities.length;
     const population = world.people.filter((person) => person.factionId === faction.id).length;
     const px = (fx + .5) * tileW, py = (fy + .5) * tileH;
@@ -289,7 +289,39 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
       const progress = 1 - clamp((effect.until - world.ticks) / 9, 0, 1), s = Math.max(2, tileW * .32); ctx.globalAlpha = 1 - progress; for (let i = 0; i < 9; i += 1) { const spread = progress * tileW * (1.5 + hash(i, effect.x, effect.y)); pixel(ctx, cx + (hash(i, 3, effect.x) - .5) * spread, cy - progress * tileH * 2 + (hash(i, 5, effect.y) - .5) * spread, s, s, effect.voidDeath ? (i % 2 ? "#784ca5" : "#12162a") : (i % 2 ? "#c8b48e" : "#754c3b")); } ctx.globalAlpha = 1;
     }
   }
+  ctx.save();
+  const point=p=>[(p.x+.5)*tileW,(p.y+.5)*tileH];
+  const ring=(p,r,color,fill)=>{
+    ctx.beginPath();ctx.arc(...point(p),Math.max(4,r*tileW),0,Math.PI*2);
+    ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.6;ctx.stroke();
+  };
+  const link=(a,b,color)=>{
+    ctx.beginPath();ctx.moveTo(...point(a));ctx.lineTo(...point(b));
+    ctx.strokeStyle=color;ctx.lineWidth=1.4;ctx.setLineDash([4,5]);ctx.stroke();ctx.setLineDash([]);
+  };
+  for(const route of world.routes||[]){
+    const a=world.cities.find(c=>c.id===route.a),b=world.cities.find(c=>c.id===route.b);
+    if(a&&b)link(a,b,"#ffe69caa");
+  }
+  for(const [a,b] of world.gates||[]){
+    link(a,b,"#e2a5ff90");for(const p of [a,b])ring(p,1,"#eda5ff","#492585be");
+  }
+  if(world.anchor)ring(world.anchor,1,"white","#ac78ff88");
+  for(const z of world.fields||[]){
+    const ice=z.type==="stasis";
+    ring(z,z.radius,ice?"#83edff":"#ff9752",ice?"#57dfff44":"#28133188");
+    if(!ice)ring(z,.8,"#ffcf86","black");
+  }
+  for(const c of world.creatures)if(c.tint||c.id===world.firstBeast)ring(c,.76,c.id===world.firstBeast?"#fff":c.tint,"transparent");
+  if(selectedTool==="revive"){
+    ctx.fillStyle="#fff4af";ctx.font="bold 16px sans-serif";ctx.textAlign="center";
+    for(const p of world.graves||[])ctx.fillText("†",...point(p));
+  }
+  if(hovered&&["stasis","singularity","revive","fuse","clearField"].includes(selectedTool))ring(hovered,brush,"#ffefbe","#fff3b514");
+  ctx.restore();
   if (hovered && selectedTool === "inspect") {
+    ctx.strokeStyle="#ffefad";ctx.lineWidth=1;
+    ctx.strokeRect(hovered.x*tileW,hovered.y*tileH,tileW,tileH);
     const ref = entityAt(world, hovered.x, hovered.y), entity = getEntity(world, ref);
     if (entity) {
       const label = entity.name || entity.customName || TERRAIN[entity.type]?.name || "Unknown";

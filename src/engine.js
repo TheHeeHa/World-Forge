@@ -40,8 +40,20 @@ export const FACTION_TYPES = {
   aether: { name: "Orcs", color: "#a7c96c", dark: "#58783c", preference: ["meadow", "ridge"], gift: "Strength" },
 };
 
-export const TOOL_GROUPS = ["Observe", "Land", "People", "Kingdoms", "Animals", "Build", "Bestow", "Wonders", "Calamities"];
+export const TOOL_GROUPS = ["Observe", "Forge", "Land", "People", "Kingdoms", "Animals", "Build", "Bestow", "Wonders", "Calamities"];
 export const TOOLS = [
+  ...[
+    ["jumpTo","Teleport to","Possess a teleporter, then click any destination","Zap"],
+    ["flyTo","Fly to","Possess a flyer, then click any destination","Feather"],
+    ["rewind","Rewind","Undo to the preceding year boundary","History"],
+    ["gate","Portals","Connect two land tiles","Orbit"],
+    ["stasis","Stop time","Suspend life and production inside a ring","Pause"],
+    ["singularity","Black hole","Pull units inward for four years","Eclipse"],
+    ["clearField","Dispel","Remove a field or portal pair","Eraser"],
+    ["revive","Raise dead","Select a grave marker","HeartPulse"],
+    ["design","Create beast","Design a creature and click to place","PawPrint"],
+    ["fuse","Fuse","Select two animals to combine","Combine"]
+  ].map(([id,label,hint,icon])=>({id,label,hint,icon,group:"Forge"})),
   { id: "inspect", group: "Observe", label: "Inspect", hint: "Open a complete dossier", icon: "Eye" },
   { id: "possess", group: "Observe", label: "Possess", hint: "Control a person with WASD", icon: "Gamepad2" },
   ...Object.entries(TERRAIN).filter(([id]) => id !== "void").map(([id, data]) => ({ id, group: "Land", label: data.name, hint: `Paint ${data.name.toLowerCase()}`, icon: id === "water" ? "Waves" : id === "forest" ? "Trees" : id === "ridge" ? "Mountain" : id === "snow" ? "Snowflake" : id === "aether" ? "Sparkles" : "Leaf" })),
@@ -223,7 +235,7 @@ export function pushEvent(world, text, tone = "calm", subject = null) {
 }
 
 function blankLaws() {
-  return { births: true, aging: true, expansion: true, diplomacy: true, wars: true, hunger: true, fireSpread: true, randomEvents: true };
+  return { technologicalProgression: true, births: true, aging: true, expansion: true, diplomacy: true, wars: true, hunger: true, fireSpread: true, randomEvents: true };
 }
 
 function blankDiplomacy() {
@@ -487,7 +499,7 @@ export function normalizeWorld(input) {
     if (relation < -35 && !world.diplomacy.wars.some((war) => war.status === "active" && samePair(war, first.id, second.id))) world.diplomacy.wars.push({ id: `legacy-war-${first.id}-${second.id}`, attackerId: first.id, defenderId: second.id, startedYear: world.year, endedYear: null, status: "active", legacy: true });
     if (relation > 40 && !activeAllianceForPair(world, first.id, second.id)) world.diplomacy.alliances.push({ id: `legacy-alliance-${first.id}-${second.id}`, name: `${first.name}–${second.name} Alliance`, memberIds: [first.id, second.id], formedYear: world.year, endedYear: null, status: "active", departures: [], legacy: true });
   }
-  return world;
+  syncRealms(world);return world;
 }
 
 function findLandNear(world, x, y, maxRadius = 10, preferred = []) {
@@ -737,13 +749,13 @@ export function applyTool(world, tool, x, y, brush = 2) {
   if (tool === "barrier" || tool === "erasebarrier") { paintSquare(world, x, y, brush, (tile) => { tile.barrier = tool === "barrier" ? 1 : 0; tile.fire = 0; }); return; }
   if (tool === "erase") {
     const bounds = brushBounds(x, y, brush), outside = (item) => item.x < bounds.left || item.x > bounds.right || item.y < bounds.top || item.y > bounds.bottom;
+    for(const p of world.people)if(!outside(p))bury(world,p);
     world.people = world.people.filter(outside);
     world.creatures = world.creatures.filter(outside);
     world.vehicles = world.vehicles.filter(outside);
     world.buildings = world.buildings.filter(outside);
     world.cities = world.cities.filter(outside);
-    const activeFactions = new Set([...world.cities.map((city) => city.factionId), ...world.people.map((person) => person.factionId)].filter(Boolean));
-    world.factions = world.factions.filter((faction) => activeFactions.has(faction.id));
+    syncRealms(world);
     if (![...world.people, ...world.creatures].some((item) => item.id === world.possessedId)) world.possessedId = null;
     paintSquare(world, x, y, brush, (tile) => { tile.fire = 0; tile.frost = 0; tile.plague = 0; tile.flash = 0; tile.barrier = 0; tile.owner = null; });
     return;
@@ -877,6 +889,12 @@ function claimTerritory(world, person) {
 }
 
 function movePerson(world, person) {
+  if(person.destination){
+    const d=person.destination;
+    travel(world,person,d,false);
+    if(!distance(person,d)||!person.canFly)delete person.destination;
+    return;
+  }
   if (world.possessedId === person.id) return;
   const current = tileAt(world, person.x, person.y);
   if (isClaimableFrontier(world, person.x, person.y, person.factionId)) { person.claimTileKey = `${person.x}:${person.y}`; return; }
@@ -903,7 +921,9 @@ function movePerson(world, person) {
     const foreign = world.cities.find((c) => c.factionId !== person.factionId);
     if (foreign) target = foreign;
   }
-  if (person.ageTick % Math.max(2, 7 - Math.floor(person.speed / 25)) !== 0) return;
+  if((person.canTeleport||person.canFly)&&distance(person,target)>0&&travel(world,person,target,person.canTeleport))return;
+  const interval=Math.max(2,7-Math.floor(person.speed/25));
+  if(person.ageTick%Math.ceil(interval*(world.gravity??1))!==0)return;
   let dx = Math.sign(target.x - person.x), dy = Math.sign(target.y - person.y);
   if (dx === 0 && dy === 0) { dx = Math.floor(Math.random() * 3) - 1; dy = Math.floor(Math.random() * 3) - 1; }
   if (Math.random() < .25) [dx, dy] = [dy, dx];
@@ -918,7 +938,8 @@ function movePerson(world, person) {
 
 export function controlPossessed(world, dx, dy) {
   const entity = world.people.find((item) => item.id === world.possessedId) || world.creatures.find((item) => item.id === world.possessedId); if (!entity) { world.possessedId = null; return null; }
-  dx = Math.sign(dx); dy = Math.sign(dy); if (!dx && !dy) return entity;
+  if(stopped(world,entity))return entity;
+  delete entity.destination;dx = Math.sign(dx); dy = Math.sign(dy); if (!dx && !dy) return entity;
   const creatureData = entity.kind === "creature" ? (CREATURE_TYPES[entity.type] || { habitat: entity.type === "raider" ? "air" : "land" }) : null;
   const flies = entity.canFly || creatureData?.habitat === "air", swims = creatureData?.habitat === "water";
   let next = tileAt(world, entity.x + dx, entity.y + dy);
@@ -928,7 +949,7 @@ export function controlPossessed(world, dx, dy) {
     if (landing && !landing.barrier && (flies || swims ? swims ? landing.type === "water" : true : landing.type !== "water") && landing.fire < .4) { entity.x += dx * 2; entity.y += dy * 2; entity.moving = true; entity.animTick += 1; return entity; }
   }
   const habitatOkay = flies || (swims ? next.type === "water" : next.type !== "water");
-  if ((!next.barrier || flies) && habitatOkay && next.fire < .4) { entity.x += dx; entity.y += dy; entity.moving = true; entity.animTick += 1; }
+  if ((!next.barrier || flies) && habitatOkay && (flies||next.fire < .4)) { entity.x += dx; entity.y += dy; entity.moving = true; entity.animTick += 1; }
   return entity;
 }
 
@@ -941,7 +962,7 @@ function work(world, person) {
   if (person.role === "woodcutter" && tile.type === "forest") { city.wood += quality * 2; action("🪓"); }
   if (person.role === "miner" && tile.type === "ridge") { city.stone += quality * 1.6; city.ore += quality * .35; action("⛏️"); }
   if (person.role === "builder" && world.buildings.some((item) => item.cityId === city.id && distance(item, person) < 3)) action("🔨");
-  if (person.role === "scholar") { const faction = world.factions.find((f) => f.id === person.factionId); faction.technology += quality * .18; faction.intelligence += quality * .1; action("📖"); }
+  if (person.role === "scholar") { const faction = world.factions.find((f) => f.id === person.factionId); if(effectiveLaw(world,"technologicalProgression",person)) faction.technology += quality * .18; faction.intelligence += quality * .1; action("📖"); }
   if (person.role === "mystic") { const faction = world.factions.find((f) => f.id === person.factionId); faction.magic += quality * .2; action("✨"); }
   if (person.role === "healer") { const patient = world.people.find((p) => p.factionId === person.factionId && p.health < p.maxHealth && distance(p, person) < 3); if (patient) { patient.health = Math.min(patient.maxHealth, patient.health + 1 + person.magic * .01); action("➕"); } }
   if (person.role === "merchant" && effectiveLaw(world, "diplomacy", person)) { const foreign = world.cities.find((c) => c.factionId !== person.factionId && distance(c, person) < 3); if (foreign) { city.food += .08; foreign.food += .08; person.inventory.coin += .04; const faction = world.factions.find((f) => f.id === person.factionId); faction.relations[foreign.factionId] = clamp((faction.relations[foreign.factionId] || 0) + .03, -100, 100); action("🪙"); } }
@@ -949,7 +970,7 @@ function work(world, person) {
 
 export function declareWar(world, attackerId, defenderId) {
   const attacker = world.factions.find((item) => item.id === attackerId), defender = world.factions.find((item) => item.id === defenderId);
-  if (!attacker || !defender || attacker === defender || !effectiveLaw(world, "wars", attacker) || !effectiveLaw(world, "wars", defender)) return false;
+  if (!attacker || !defender || attacker.fallen || defender.fallen || attacker === defender || !effectiveLaw(world, "wars", attacker) || !effectiveLaw(world, "wars", defender)) return false;
   world.diplomacy ||= blankDiplomacy();
   if (world.diplomacy.wars.some((war) => war.status === "active" && samePair(war, attacker.id, defender.id))) return false;
   const sharedAlliance = activeAllianceForPair(world, attacker.id, defender.id);
@@ -997,7 +1018,21 @@ function kingdomsShareBorder(world, firstId, secondId) {
 }
 
 export function simulateWorld(world) {
+  if(world.ticks%YEAR_TICKS===0){
+    const stack=frames.get(world)||[];
+    stack.push(JSON.stringify(world));if(stack.length>5)stack.shift();frames.set(world,stack);
+  }
   world.ticks += 1;
+  world.fields=world.fields?.filter(z=>!z.until||z.until>=world.ticks);
+  const gravity=world.gravity??1;
+  const step=gravity<1?2:gravity>1&&world.ticks%2?0:1;
+  const frozen=new Map();
+  if(world.fields?.some(z=>z.type==="stasis")){
+    for(const p of [...world.people,...world.vehicles,...world.creatures,...world.cities,...world.buildings])if(stopped(world,p)){
+      if(p.pregnancy)p.pregnancy.dueTick++;
+      frozen.set(p,structuredClone(p));
+    }
+  }
   world.effects = (world.effects || []).filter((effect) => effect.until > world.ticks);
   if (world.ticks % YEAR_TICKS === 0) world.year += 1;
   world.season = Math.floor((world.ticks % YEAR_TICKS) / 4);
@@ -1006,7 +1041,7 @@ export function simulateWorld(world) {
   if (world.ticks % 3 === 0) {
     const burning = [];
     for (let y = 0; y < ROWS; y += 1) for (let x = 0; x < COLS; x += 1) {
-      const tile = tileAt(world, x, y); tile.flash = Math.max(0, tile.flash - .14); tile.frost = Math.max(0, tile.frost - .004); tile.plague = Math.max(0, tile.plague - .002);
+      const tile = tileAt(world, x, y); if(stopped(world,{x,y}))continue; tile.flash = Math.max(0, tile.flash - .14); tile.frost = Math.max(0, tile.frost - .004); tile.plague = Math.max(0, tile.plague - .002);
       if (world.weather.type === "rain") { tile.fire = Math.max(0, tile.fire - .15); tile.moisture = Math.min(1, tile.moisture + .04); }
       if (tile.fire > 0) { tile.fire -= .06 + tile.moisture * .04; tile.fertility = Math.max(.04, tile.fertility - .02); if (tile.fire <= 0) { tile.fire = 0; if (tile.type === "forest") tile.type = "meadow"; } else burning.push({ x, y, owner: tile.owner }); }
     }
@@ -1014,6 +1049,7 @@ export function simulateWorld(world) {
   }
 
   for (const person of world.people) {
+    if(frozen.has(person))continue; physics(world,person);if(person.health<=0&&!person.immortal)continue;
     person.loverIds ||= []; person.lawOverrides ||= {};
     person.gender ||= genderFor(world, person.id);
     if (person.emoteUntil <= world.ticks) person.emote = null;
@@ -1024,42 +1060,44 @@ export function simulateWorld(world) {
     if (person.hunger < 40 && home?.food > .4) { home.food -= .4; person.hunger = Math.min(100, person.hunger + 20); }
     if (person.hunger <= 0) { person.health -= .45; person.mood = Math.max(0, person.mood - .3); if (person.health <= 0) person.deathCause = "starvation"; }
     const tile = tileAt(world, person.x, person.y);
-    if (tile?.fire > .2) { person.health -= 2; if (person.health <= 0) person.deathCause = "fire"; }
+    if (!person.canFly && tile?.fire > .2) { person.health -= 2; if (person.health <= 0) person.deathCause = "fire"; }
     if (tile?.plague > .2 && Math.random() < .012) person.sick = true;
     if (person.sick) { person.health -= .08; if (person.health <= 0) person.deathCause = "Grey Blight"; if (Math.random() < .001 + person.magic / 200000) { person.sick = false; person.history.unshift(`Recovered from Grey Blight in year ${world.year}.`); } }
     if (!person.immortal && person.ageYears > 72 + person.luck * .18) { person.health -= .06; if (person.health <= 0) person.deathCause = "old age"; }
     if (person.regeneration) person.health = Math.min(person.maxHealth, person.health + 1.2);
-    const beforeX = person.x, beforeY = person.y; person.moving = false; movePerson(world, person); person.moving = person.x !== beforeX || person.y !== beforeY; person.animTick += 1; claimTerritory(world, person); work(world, person);
+    const beforeX = person.x, beforeY = person.y; person.moving = false; if(person.health>0) movePerson(world, person); person.moving = person.x !== beforeX || person.y !== beforeY; person.animTick += 1; claimTerritory(world, person); work(world, person);
     if (person.immortal && person.health <= 0 && !person.voidDeath) { person.health = Math.max(1, person.maxHealth * .25); person.deathCause = null; }
     if (person.sick) person.expression = "sick"; else if (tile?.fire > .2) person.expression = "shocked"; else if (person.hunger < 25) person.expression = "hungry"; else if (person.health < person.maxHealth * .35) person.expression = "hurt"; else if (person.mood > 78) person.expression = "happy"; else if (person.mood < 35) person.expression = "sad"; else person.expression = "neutral";
     if (Math.random() < .0025) {
       const friend = world.people.find((other) => other !== person && distance(other, person) < 2.5 && (person.loverIds.includes(other.id) || person.friendIds.includes(other.id) || other.homeId === person.homeId));
-      if (friend) { person.emote = "❤️"; person.emoteUntil = world.ticks + 10; friend.emote = "❤️"; friend.emoteUntil = world.ticks + 10; person.mood = Math.min(100, person.mood + 2); }
+      if (friend && !frozen.has(friend)) { bond(world,person,friend,false); person.emote = "❤️"; person.emoteUntil = world.ticks + 10; friend.emote = "❤️"; friend.emoteUntil = world.ticks + 10; person.mood = Math.min(100, person.mood + 2); }
     }
     if (person.ageYears >= 16 && !person.loverIds.length && Math.random() < .0009) {
       const lover = world.people.find((other) => other !== person && other.ageYears >= 16 && other.factionId === person.factionId && other.homeId === person.homeId && !other.loverIds.length && !person.parents.includes(other.id) && !person.children.includes(other.id) && distance(other, person) < 2.8);
       if (lover) { person.loverIds.push(lover.id); lover.loverIds.push(person.id); person.emote = "❤️"; lover.emote = "❤️"; person.emoteUntil = lover.emoteUntil = world.ticks + 16; person.history.unshift(`Became lovers with ${lover.name} in year ${world.year}.`); lover.history.unshift(`Became lovers with ${person.name} in year ${world.year}.`); pushEvent(world, `${person.name} and ${lover.name} become lovers.`, "wonder", person.id); }
     }
     const enemy = world.people.find((other) => other !== person && other.factionId !== person.factionId && distance(other, person) < 1.3);
-    if (enemy && effectiveLaw(world, "wars", person)) {
+    if (enemy && !frozen.has(enemy) && effectiveLaw(world, "wars", person)) {
       const relation = world.factions.find((f) => f.id === person.factionId)?.relations[enemy.factionId] ?? 0;
-      if (relation < -35 && ["guard", "ruler"].includes(person.role)) { const weapon = EQUIPMENT_CATALOG[person.equipment?.weapon], armor = EQUIPMENT_CATALOG[enemy.equipment?.armor]; const damage = Math.max(1, 1.5 + person.strength * .045 + person.magic * .02 + (weapon?.damage || 0) * .18 - enemy.strength * .01 - (armor?.defense || 0) * .07); enemy.health -= damage; person.emote = "⚔️"; person.emoteUntil = world.ticks + 3; if (enemy.health <= 0) { enemy.deathCause = `combat with ${person.name}`; person.kills += 1; person.experience += 12; person.history.unshift(`Defeated ${enemy.name} in year ${world.year}.`); } }
+      if (relation < -35 && ["guard", "ruler"].includes(person.role)) { const weapon = EQUIPMENT_CATALOG[person.equipment?.weapon], armor = EQUIPMENT_CATALOG[enemy.equipment?.armor]; const damage = Math.max(1, 1.5 + person.strength * .045 + person.magic * .02 + (weapon?.damage || 0) * .18 - enemy.strength * .01 - (armor?.defense || 0) * .07); bond(world,person,enemy,true); enemy.health -= damage * (person.grudges?.[enemy.id]?.year < world.year ? 1.2 : 1); person.emote = "⚔️"; person.emoteUntil = world.ticks + 3; if (enemy.health <= 0) { enemy.deathCause = `combat with ${person.name}`; person.kills += 1; person.experience += 12; person.history.unshift(`Defeated ${enemy.name} in year ${world.year}.`); } }
     }
   }
 
+  for(const [p,state] of frozen)Object.assign(p,state);
   const dead = world.people.filter((p) => p.health <= 0);
-  for (const person of dead) { world.effects.push({ id: `fx${world.nextId++}`, type: "death", x: person.x, y: person.y, voidDeath: Boolean(person.voidDeath), until: world.ticks + 9 }); const cause = person.deathCause || (person.voidDeath ? "the void" : "their injuries"); pushEvent(world, `${person.name}, ${ROLE_INFO[person.role]?.name || person.role}, died from ${cause}.`, "danger", person.id); }
+  for (const person of dead) { bury(world,person); world.effects.push({ id: `fx${world.nextId++}`, type: "death", x: person.x, y: person.y, voidDeath: Boolean(person.voidDeath), until: world.ticks + 9 }); const cause = person.deathCause || (person.voidDeath ? "the void" : "their injuries"); pushEvent(world, `${person.name}, ${ROLE_INFO[person.role]?.name || person.role}, died from ${cause}.`, "danger", person.id); }
   world.people = world.people.filter((p) => p.health > 0);
   if (dead.length) { const deadIds = new Set(dead.map((person) => person.id)); for (const person of world.people) person.loverIds = person.loverIds.filter((id) => !deadIds.has(id)); }
-  for (const faction of world.factions) if (!world.people.some((person) => person.id === faction.leaderId)) { const successor = world.people.filter((person) => person.factionId === faction.id && person.ageYears >= 16).sort((a, b) => (b.intelligence + b.strength + b.experience) - (a.intelligence + a.strength + a.experience))[0]; if (successor) { successor.role = "ruler"; successor.equipment = equipmentForRole("ruler"); successor.traits = [...new Set([...successor.traits, "Crowned"])]; successor.emote = "👑"; successor.emoteUntil = world.ticks + 18; faction.leaderId = successor.id; pushEvent(world, `${successor.name} is crowned king of ${faction.name}.`, "wonder", successor.id); } }
+  for(const f of world.factions) if(!world.people.some(p=>p.id===f.leaderId)) chooseLeader(world,f);
 
   for (const city of world.cities) {
-    city.age += 1;
-    const residents = world.people.filter((p) => p.homeId === city.id);
+    if(frozen.has(city)||world.factions.some(f=>f.id===city.factionId&&f.fallen))continue; city.age += 1;
+    const residents = world.people.filter((p) => p.homeId === city.id && !frozen.has(p));
     for (const building of world.buildings.filter((b) => b.cityId === city.id)) {
+      if(frozen.has(building))continue;
       if (building.type === "farm") city.food += .045 * building.level;
       if (building.type === "mine") { city.stone += .025 * building.level; city.ore += .008 * building.level; }
-      if (building.type === "academy") { const faction = world.factions.find((f) => f.id === city.factionId); faction.technology += .012 * building.level; faction.intelligence += .006; }
+      if (building.type === "academy") { const faction = world.factions.find((f) => f.id === city.factionId); if(effectiveLaw(world,"technologicalProgression",faction)) faction.technology += .012 * building.level; faction.intelligence += .006; }
       if (building.type === "shrine") world.factions.find((f) => f.id === city.factionId).magic += .012 * building.level;
       if (building.type === "factory") {
         const faction = world.factions.find((f) => f.id === city.factionId); if (!faction) continue; building.productionProgress += .18 + faction.technology * .0025; building.production = building.productionProgress;
@@ -1110,9 +1148,10 @@ export function simulateWorld(world) {
 
   world.buildings = world.buildings.filter((b) => b.health > 0);
   for (const creature of world.creatures) {
+    if(frozen.has(creature))continue; physics(world,creature);if(creature.health<=0&&!creature.immortal)continue;
     if (!creature.immortal) creature.age += 1; creature.animTick = (creature.animTick || 0) + 1; if (creature.emoteUntil <= world.ticks) creature.emote = null;
     const data = CREATURE_TYPES[creature.type] || { habitat: creature.type === "raider" ? "air" : "land", predator: creature.type === "raider" };
-    if (world.possessedId !== creature.id) {
+    for(let i=0;i<step && creature.health>0 && world.possessedId!==creature.id;i++){
       const pace = creature.traits?.includes("Swift") || creature.traits?.includes("Fast") ? 2 : creature.type === "rabbit" ? 3 : 5;
       if (creature.age % pace === 0) { creature.dx = Math.floor(Math.random() * 3) - 1; creature.dy = Math.floor(Math.random() * 3) - 1; }
       const next = tileAt(world, creature.x + creature.dx, creature.y + creature.dy), flies = data.habitat === "air", swims = data.habitat === "water";
@@ -1125,10 +1164,11 @@ export function simulateWorld(world) {
     if (creature.immortal && creature.health <= 0 && !creature.voidDeath) { creature.health = Math.max(1, creature.maxHealth * .25); creature.deathCause = null; }
   }
   for (const creature of world.creatures.filter((item) => item.health <= 0)) world.effects.push({ id: `fx${world.nextId++}`, type: "death", x: creature.x, y: creature.y, voidDeath: Boolean(creature.voidDeath), until: world.ticks + 8 });
+  for(const c of world.creatures)if(c.health<=0||(!c.immortal&&c.age>=1200))bury(world,c);
   world.creatures = world.creatures.filter((c) => c.health > 0 && (c.immortal || c.age < 1200));
   if (![...world.people, ...world.creatures].some((item) => item.id === world.possessedId)) world.possessedId = null;
   for (const vehicle of world.vehicles) {
-    vehicle.age += 1; const data = VEHICLE_TYPES[vehicle.type], faction = world.factions.find((item) => item.id === vehicle.factionId), isEnemy = (factionId) => factionId && factionId !== vehicle.factionId && (faction?.relations[factionId] || 0) < -35;
+    if(frozen.has(vehicle))continue; physics(world,vehicle);vehicle.age += 1; const data = VEHICLE_TYPES[vehicle.type], faction = world.factions.find((item) => item.id === vehicle.factionId), isEnemy = (factionId) => factionId && factionId !== vehicle.factionId && (faction?.relations[factionId] || 0) < -35;
     const enemyVehicle = world.vehicles.filter((item) => item !== vehicle && isEnemy(item.factionId)).sort((a, b) => distance(a, vehicle) - distance(b, vehicle))[0], enemyCity = world.cities.filter((city) => isEnemy(city.factionId)).sort((a, b) => distance(a, vehicle) - distance(b, vehicle))[0];
     let destination = enemyVehicle || enemyCity;
     if (destination && data.habitat === "water" && tileAt(world, destination.x, destination.y)?.type !== "water") destination = findWaterNear(world, destination.x, destination.y, 11) || destination;
@@ -1144,6 +1184,7 @@ export function simulateWorld(world) {
     }
   }
   for (const vehicle of world.vehicles.filter((item) => item.health <= 0)) world.effects.push({ id: `fx${world.nextId++}`, type: "death", x: vehicle.x, y: vehicle.y, voidDeath: Boolean(vehicle.voidDeath), until: world.ticks + 9 });
+  for(const [p,state] of frozen)Object.assign(p,state);
   world.vehicles = world.vehicles.filter((vehicle) => vehicle.health > 0);
 
   if (world.ticks % 24 === 0) for (const type of Object.keys(FACTION_TYPES)) {
@@ -1155,7 +1196,7 @@ export function simulateWorld(world) {
   }
 
   if (world.ticks % 48 === 0) for (let i = 0; i < world.factions.length; i += 1) for (let j = i + 1; j < world.factions.length; j += 1) {
-    const a = world.factions[i], b = world.factions[j]; if (!effectiveLaw(world, "diplomacy", a) || !effectiveLaw(world, "diplomacy", b)) continue;
+    const a = world.factions[i], b = world.factions[j]; if (a.fallen || b.fallen || !effectiveLaw(world, "diplomacy", a) || !effectiveLaw(world, "diplomacy", b)) continue;
     const before = a.relations[b.id] || 0, atWar = before < -35, borders = kingdomsShareBorder(world, a.id, b.id) || world.cities.some((ca) => ca.factionId === a.id && world.cities.some((cb) => cb.factionId === b.id && distance(ca, cb) < 15));
     const leaderA = world.people.find((person) => person.id === a.leaderId), leaderB = world.people.find((person) => person.id === b.leaderId), aggressive = leaderA?.traits.includes("Aggressive") || leaderB?.traits.includes("Aggressive"), peaceful = leaderA?.traits.includes("Peaceful") || leaderB?.traits.includes("Peaceful");
     const foodA = world.cities.filter((city) => city.factionId === a.id).reduce((sum, city) => sum + city.food, 0), foodB = world.cities.filter((city) => city.factionId === b.id).reduce((sum, city) => sum + city.food, 0), scarcity = foodA < 12 || foodB < 12;
@@ -1175,6 +1216,9 @@ export function simulateWorld(world) {
     else if (roll < .66) { const affected = world.cities.filter((city) => effectiveLaw(world, "randomEvents", world.factions.find((faction) => faction.id === city.factionId))); for (const city of affected) city.food = Math.max(0, city.food - 8); if (affected.length) pushEvent(world, "A drought reduces food stores across the world.", "danger"); }
     else { const eligible = world.cities.filter((city) => effectiveLaw(world, "randomEvents", world.factions.find((faction) => faction.id === city.factionId))), city = eligible[Math.floor(Math.random() * eligible.length)]; if (city) { city.food += 24; city.wood += 12; pushEvent(world, `${city.name} discovers a rich resource deposit.`, "wonder", city.id); } }
   }
+  for(const [p,state] of frozen)Object.assign(p,state);
+  syncRealms(world);
+  if(world.ticks%YEAR_TICKS===0)seasonOfTrade(world);
 }
 
 export function worldStats(world) {
@@ -1182,15 +1226,14 @@ export function worldStats(world) {
   const fertile = world.tiles.filter((t) => !["water", "void"].includes(t.type) && t.fertility > .6).length;
   const land = world.tiles.filter((t) => !["water", "void"].includes(t.type)).length || 1;
   const trackedWars = world.diplomacy?.wars?.filter((war) => war.status === "active").length, wars = Number.isFinite(trackedWars) ? trackedWars : world.factions.reduce((sum, f) => sum + Object.values(f.relations).filter((r) => r < -35).length, 0) / 2;
-  return { population: world.people.length, wildlife: world.creatures.length, vehicles: world.vehicles.length, cities: world.cities.length, kingdoms: world.factions.length, buildings: world.buildings.length, burning, wars, harmony: clamp(Math.round((fertile / land) * 70 + 32 - burning * .4 - wars * 8), 0, 100) };
+  return { population: world.people.length, wildlife: world.creatures.length, vehicles: world.vehicles.length, cities: world.cities.length, kingdoms: world.factions.filter(f=>!f.fallen).length, buildings: world.buildings.length, burning, wars, harmony: clamp(Math.round((fertile / land) * 70 + 32 - burning * .4 - wars * 8), 0, 100) };
 }
 
 export function entityAt(world, x, y) {
-  const person = nearestPerson(world, x, y, 1.7); if (person) return { type: "person", id: person.id };
-  const creature = world.creatures.map((item) => ({ item, d: distance(item, { x, y }) })).filter((i) => i.d < 1.8).sort((a, b) => a.d - b.d)[0]?.item; if (creature) return { type: "creature", id: creature.id };
-  const vehicle = world.vehicles.map((item) => ({ item, d: distance(item, { x, y }) })).filter((i) => i.d < 1.8).sort((a, b) => a.d - b.d)[0]?.item; if (vehicle) return { type: "vehicle", id: vehicle.id };
-  const building = world.buildings.find((b) => distance(b, { x, y }) < 1.5); if (building) return { type: "building", id: building.id };
-  const city = world.cities.find((c) => distance(c, { x, y }) < 2); if (city) return { type: "city", id: city.id };
+  for(const [type,items] of [["building",world.buildings],["person",world.people],["creature",world.creatures],["vehicle",world.vehicles],["city",world.cities]]){
+    const hit=items.find(p=>p.x===x&&p.y===y);
+    if(hit)return {type,id:hit.id};
+  }
   const tile = tileAt(world, x, y); return tile ? { type: "tile", x, y } : null;
 }
 
@@ -1204,4 +1247,269 @@ export function getEntity(world, ref) {
   if (ref.type === "faction") return world.factions.find((p) => p.id === ref.id);
   if (ref.type === "tile") return tileAt(world, ref.x, ref.y);
   return null;
+}
+
+/* Chronicles: keep rewind frames out of serialized saves. */
+const frames = new WeakMap();
+export function rewind(w) {
+  const saved = frames.get(w)?.pop();
+  if (!saved) return false;
+  for (const key of Object.keys(w)) delete w[key];
+  Object.assign(w, JSON.parse(saved));
+  return true;
+}
+export const depth = w => frames.get(w)?.length || 0;
+const near = (a,b) => distance(a,b) <= b.radius;
+const stopped = (w,p) => w.fields?.some(z=>z.type==="stasis" && near(p,z));
+function remember(w,p,text) {
+  p.history.unshift("Y"+w.year+" · "+text);
+  p.history.length=Math.min(p.history.length,60);
+}
+function bond(w,a,b,hostile) {
+  for(const [p,q] of [[a,b],[b,a]]) {
+    const list=hostile?p.enemyIds:p.friendIds;
+    if(list.includes(q.id)||(!hostile && p.enemyIds.includes(q.id))) continue;
+    if(hostile) p.friendIds=p.friendIds.filter(id=>id!==q.id);
+    list.unshift(q.id);
+    remember(w,p,(hostile?"Clashed with ":"Befriended ")+q.name);
+    if(hostile) (p.grudges??={})[q.id]={name:q.name,year:w.year};
+  }
+}
+function bury(w,p) {
+  const graves=w.graves??=[];
+  if(p.kind==="person") {
+    (w.lineage??={})[p.id]={id:p.id,name:p.name,parents:p.parents,children:p.children,died:w.year};
+    for(const q of w.people) if(q.friendIds.includes(p.id)||q.parents.includes(p.id)||q.children.includes(p.id)){
+      remember(w,q,"Lost "+p.name+" to "+(p.deathCause||"unknown causes"));
+      q.mood=Math.max(0,q.mood-5);
+    }
+  }
+  graves.unshift({...p,died:w.year});
+  if(graves.length>48) graves.pop();
+}
+export function power(w,tool,x,y,r,spec) {
+  const spot={x,y}, t=tileAt(w,x,y), tell=text=>{pushEvent(w,text,"wonder");return text};
+  if(!t||t.type==="void") return "Choose a tile inside the world";
+  if(tool==="jumpTo"||tool==="flyTo"){
+    const p=w.people.find(p=>p.id===w.possessedId),jump=tool==="jumpTo";
+    if(!p||!(jump?p.canTeleport:p.canFly))return jump?"Possess a citizen with Teleport first":"Possess a citizen with Flight first";
+    if(stopped(w,p))return "Dispel stopped time first";
+    delete p.destination;
+    if(jump)travel(w,p,spot,true);else p.destination=spot;
+    return p.name+(jump?" teleported":" is flying")+" to "+x+", "+y;
+  }
+  if(tool==="design"){
+    const n=w.creatures.length;
+    applyTool(w,spec.type,x,y,1);
+    const c=w.creatures[n];
+    if(!c) return "Choose suitable terrain";
+    c.name=spec.name.trim()||c.name;
+    c.maxHealth=c.health=spec.hp;
+    c.strength=Math.round(spec.hp/3);
+    c.traits=spec.traits.slice();
+    syncTraits(c); c.tint=spec.tint;
+    return tell(c.name+" entered the world");
+  }
+  if(tool==="fuse"){
+    const a=w.creatures.find(c=>c.id===w.firstBeast);
+    const b=w.creatures.filter(c=>c!==a&&distance(c,spot)<=r).sort((a,b)=>distance(a,spot)-distance(b,spot))[0];
+    if(!b) return "Choose "+(a?"another":"a")+" creature";
+    if(!a){w.firstBeast=b.id;return b.name+" selected · choose a second animal"}
+    a.name=(a.name.slice(0,14)+" × "+b.name.slice(0,14));
+    a.traits=[...new Set([...a.traits,...b.traits,"Giant",...([a,b].some(c=>CREATURE_TYPES[c.type]?.predator)?["Aggressive"]:[])])];
+    for(const key of ["strength","speed","magic","luck","intelligence"]) a[key]=Math.max(a[key],b[key]);
+    a.maxHealth=a.health=Math.min(999,a.maxHealth+b.maxHealth);
+    syncTraits(a); a.tint=b.tint||"#ef91ff";
+    w.creatures.splice(w.creatures.indexOf(b),1);
+    if(w.possessedId===b.id) w.possessedId=a.id;
+    delete w.firstBeast;return tell("Fused into "+a.name);
+  }
+  if(tool==="revive"){
+    const i=w.graves?.findIndex(p=>distance(p,spot)<=r);
+    if(!(i>=0))return "Click a grave marker or increase target size";
+    const p=w.graves[i],person=p.kind==="person";
+    const place=p.type==="fish"?findWaterNear(w,x,y):findLandNear(w,x,y);
+    if(!place)return "No suitable ground nearby";
+    w.graves.splice(i,1);
+    Object.assign(p,{x:place.x,y:place.y,health:p.maxHealth,voidDeath:false,deathCause:null,sick:false,age:0,hunger:100,pregnancy:null});
+    delete p.died;
+    if(person){
+      delete w.lineage[p.id];p.loverIds=[];p.ageYears=Math.min(45,p.ageYears);
+      if(!w.factions.some(f=>f.id===p.factionId)){p.factionId=null;p.homeId=null}
+      if(p.role==="ruler") retire(p);
+      remember(w,p,"Returned from the dead");
+    }
+    (person?w.people:w.creatures).push(p);
+    syncRealms(w);return tell(p.name+" returned to life");
+  }
+  if(tool==="gate"){
+    if(t.barrier||t.type==="water")return "Choose open land";
+    if(!w.anchor){w.anchor=spot;return "Place the other end on land"}
+    if(distance(w.anchor,spot)<3)return "Place the exit farther away";
+    (w.gates??=[]).push([w.anchor,spot]); delete w.anchor;
+    return tell("A two-way portal opened");
+  }
+  if(tool==="clearField"){
+    w.fields=w.fields?.filter(z=>!near(spot,z));
+    w.gates=w.gates?.filter(pair=>!pair.some(p=>distance(p,spot)<=r));
+    delete w.anchor;return "Cleared nearby fields and gates";
+  }
+  (w.fields??=[]).push({x,y,radius:r,type:tool,until:tool==="singularity"?w.ticks+64:null});
+  return tell(tool==="stasis"?"Time stopped inside the ring":"Black hole opened for four years");
+}
+function syncTraits(c){
+  c.immortal=c.traits.includes("Immortal"); c.regeneration=c.traits.includes("Regeneration");c.isGiant=c.traits.includes("Giant");
+}
+function physics(w,p){
+  for(const z of w.fields||[]) if(z.type==="singularity"&&near(p,z)){
+    p.x+=Math.sign(z.x-p.x);p.y+=Math.sign(z.y-p.y);
+    if(!distance(p,z)){if(!p.immortal){p.health=0;p.deathCause="a black hole"}return}
+  }
+  if(p.gateUntil>w.ticks)return;
+  for(const pair of w.gates||[]){
+    const i=pair.findIndex(z=>distance(z,p)<=1);
+    if(i<0) continue;
+    const dest=pair[1-i];
+    if(p.type==="fish"||p.kind==="vehicle")continue;
+    Object.assign(p,dest,{gateUntil:w.ticks+12});break;
+  }
+}
+function retire(p){
+  p.role=p.oldRole||"guard";p.equipment=equipmentForRole(p.role);
+  p.traits=p.traits.filter(t=>t!=="Crowned");
+}
+export function chooseLeader(w,f,mode=f.regime||"Monarchy"){
+  f.regime=mode;
+  const adults=w.people.filter(p=>p.factionId===f.id&&p.ageYears>=16);
+  if(!adults.length){f.leaderId=null;return}
+  const candidates=adults.slice().sort((a,b)=>b.intelligence-a.intelligence).slice(0,5);
+  const votes=new Map(candidates.map(c=>[c,0]));
+  if(mode==="Republic") for(const v of adults){
+    const score=c=>c.intelligence/3+c.mood/4+(v.friendIds.includes(c.id)?40:0)-(v.enemyIds.includes(c.id)?100:0)+Math.random()*40;
+    const winner=candidates.map(c=>[c,score(c)]).sort((a,b)=>b[1]-a[1])[0][0];votes.set(winner,votes.get(winner)+1);
+  }
+  const score=p=>mode==="Republic"?(votes.get(p)??-1):mode==="Dictatorship"?p.strength+p.kills*3:(p.parents.includes(f.leaderId)?10000:0)+p.ageYears;
+  const win=adults.sort((a,b)=>score(b)-score(a))[0];
+  for(const p of adults)if(p!==win&&p.role==="ruler")retire(p);
+  if(win.role!=="ruler")win.oldRole=win.role;
+  win.role="ruler";win.equipment=equipmentForRole("ruler");win.traits=[...new Set([...win.traits,"Crowned"])];
+  f.leaderId=win.id;f.term=w.year;
+  f.result=mode==="Republic"?votes.get(win)+" of "+adults.length+" votes":"Year "+w.year;
+  remember(w,win,"Took office in "+f.name);
+  pushEvent(w,f.name+" · "+mode+" · "+win.name+" ("+f.result+")","wonder");
+}
+
+export function revolt(w,f){
+  const citizens=w.people.filter(p=>p.factionId===f.id&&p.id!==f.leaderId&&p.ageYears>=16&&!stopped(w,p)).sort((a,b)=>a.mood-b.mood);
+  if(citizens.length<3||!effectiveLaw(w,"wars",f))return false;
+  const capital=w.cities.find(c=>c.factionId===f.id);
+  if(!capital)return false;
+  let site;
+  for(let radius=6;radius<20&&!site;radius++)for(let i=0;i<16;i++){
+    const x=capital.x+Math.round(radius*Math.cos(i*Math.PI/8)),y=capital.y+Math.round(radius*Math.sin(i*Math.PI/8));
+    const t=tileAt(w,x,y);
+    if(t&&!["water","void"].includes(t.type)&&!t.barrier&&(!t.owner||t.owner===f.id)&&w.cities.every(c=>distance(c,{x,y})>4)){site={x,y};break}
+  }
+  if(!site)return false;
+  const group=citizens.slice(0,Math.ceil(citizens.length/3));
+  const city={...capital,...site,id:"c"+w.nextId++,name:placeName(w),level:1,age:0,founded:w.year};
+  for(const k of ["food","wood","stone","ore"]){city[k]=capital[k]/3;capital[k]-=city[k]}
+  const rebel={...f,id:"f"+w.nextId++,name:kingdomName(w),color:kingdomColor(w),origin:f.id,regime:"Republic",leaderId:null,relations:{},lawOverrides:{...f.lawOverrides},arsenal:{...f.arsenal},treasury:f.treasury/3,founded:w.year,unrest:0};
+  f.treasury-=rebel.treasury;
+  for(const key in rebel.arsenal)rebel.arsenal[key]=0;
+  for(const other of w.factions)other.relations[rebel.id]=rebel.relations[other.id]=0;
+  w.factions.push(rebel);city.factionId=rebel.id;w.cities.push(city);
+  Object.assign(tileAt(w,site.x,site.y),{owner:rebel.id,cityId:city.id});
+  addBuilding(w,"hall",site.x,site.y,rebel.id,city.id);
+  for(const p of group){
+    Object.assign(p,site,{homeId:city.id,factionId:rebel.id,mood:65});
+    remember(w,p,"Rebelled against "+f.name);
+  }
+  f.unrest=0; chooseLeader(w,rebel);declareWar(w,rebel.id,f.id);
+  pushEvent(w,"Civil war · "+rebel.name+" broke away from "+f.name,"danger");
+  return true;
+}
+export function reunite(w,r){
+  const f=w.factions.find(x=>x.id===r.origin);
+  if(!f)return;
+  for(const other of w.factions){
+    if(other.origin===r.id)other.origin=f.id;
+    if(w.diplomacy.wars.some(a=>a.status==="active"&&samePair(a,r.id,other.id)))makePeace(w,r.id,other.id);
+    const pact=activeAllianceForPair(w,r.id,other.id);
+    if(pact)leaveAlliance(w,pact,r.id);
+    delete other.relations[r.id];
+  }
+  for(const p of [...w.people,...w.creatures,...w.buildings,...w.vehicles,...w.cities,...(w.graves||[])])if(p.factionId===r.id){
+    p.factionId=f.id;if(p.role==="ruler")retire(p);
+    if(p.kind==="person")remember(w,p,"Rejoined "+f.name);
+  }
+  for(const t of w.tiles)if(t.owner===r.id)t.owner=f.id;
+  f.treasury+=r.treasury;
+  for(const k in r.arsenal)f.arsenal[k]=(f.arsenal[k]||0)+r.arsenal[k];
+  w.factions=w.factions.filter(x=>x!==r);
+  pushEvent(w,r.name+" reunited with "+f.name,"wonder");
+}
+function seasonOfTrade(w){
+  w.routes=[];
+  const markets=[];
+  for(const f of [...w.factions]){
+    const people=w.people.filter(p=>p.factionId===f.id&&!stopped(w,p));
+    const city=w.cities.find(c=>c.factionId===f.id&&!stopped(w,c));
+    if(!city||!people.length)continue;
+    f.treasury=(f.treasury??12)+people.length*.14;
+    f.regime??="Monarchy";f.faith??=city.name+" Way";
+    for(const p of people)p.faith??=f.faith;
+    if(f.regime==="Republic"&&w.year-(f.term??f.founded)>=4)chooseLeader(w,f);
+    const mood=people.reduce((s,p)=>s+p.mood,0)/people.length;
+    f.unrest=clamp((f.unrest||0)+(mood<45||city.food<4?25:-10)+(f.regime==="Dictatorship"?14:0),0,100);
+    if(f.unrest>=100&&w.year-f.founded>=4)revolt(w,f);
+    if(effectiveLaw(w,"diplomacy",f))markets.push({f,city,people});
+  }
+  for(const buyer of markets.sort((a,b)=>a.city.food-b.city.food)){
+    const {f,city,people}=buyer;
+    const options=markets.filter(m=>m!==buyer&&m.city.food>city.food+1&&m.city.food>5&&(f.relations[m.f.id]||0)>=-35);
+    const price=m=>1+distance(city,m.city)/100+10/m.city.food;
+    const seller=options.sort((a,b)=>price(a)-price(b))[0];
+    if(!seller||f.treasury<price(seller))continue;
+    const fee=price(seller),amount=Math.min(4,(seller.city.food-city.food)/2);
+    f.treasury-=fee;seller.f.treasury+=fee;city.food+=amount;seller.city.food-=amount;
+    w.routes.push({a:seller.city.id,b:city.id,goods:amount,fee});
+    const missionary=seller.people[w.year%seller.people.length],local=people[w.year%people.length];
+    if(local.faith!==missionary.faith){
+      local.faith=missionary.faith;remember(w,local,"Adopted "+local.faith+" from a trader");
+      const followers=people.filter(p=>p.faith===local.faith).length;
+      if(followers>people.length/2&&f.faith!==local.faith){f.faith=local.faith;pushEvent(w,f.name+" embraced "+f.faith,"wonder")}
+    }
+  }
+}
+
+
+function travel(w,p,d,jump){
+  const tile=tileAt(w,d.x,d.y);
+  if(!tile||tile.type==="void")return false;
+  const x=jump?d.x:p.x+Math.sign(d.x-p.x),y=jump?d.y:p.y+Math.sign(d.y-p.y);
+  if(!tileAt(w,x,y)||tileAt(w,x,y).type==="void")return false;
+  Object.assign(p,{x,y,emote:jump?"⚡":"🪽",emoteUntil:w.ticks+4,claimProgress:0});
+  return true;
+}
+export function syncRealms(w){
+  const alive=new Set(w.people.filter(p=>p.health>0).map(p=>p.factionId));
+  for(const f of w.factions){
+    const fallen=!alive.has(f.id);
+    if(fallen===Boolean(f.fallen))continue;
+    f.fallen=fallen;
+    if(fallen){
+      f.fellAt=w.year;
+      for(const war of w.diplomacy.wars)if(war.status==="active"&&[war.attackerId,war.defenderId].includes(f.id)){
+        war.status="ended";war.endedYear=w.year;war.outcome="kingdom fell";
+        const other=w.factions.find(x=>x.id===(war.attackerId===f.id?war.defenderId:war.attackerId));
+        if(other)other.relations[f.id]=f.relations[other.id]=0;
+      }
+      for(const a of w.diplomacy.alliances)if(a.status==="active"&&a.memberIds.includes(f.id))leaveAlliance(w,a,f.id);
+      pushEvent(w,f.name+" fell when its last citizen died.","danger",f.id);
+    }else{
+      if(!w.people.some(p=>p.id===f.leaderId&&p.role==="ruler"))chooseLeader(w,f);
+      pushEvent(w,f.name+" returned as its people came back to life.","wonder",f.id);
+    }
+  }
 }
