@@ -170,8 +170,8 @@ function allNamed(world) {
   return [...(world.factions || []), ...(world.cities || []), ...(world.people || []), ...(world.creatures || []), ...(world.buildings || []), ...(world.vehicles || [])];
 }
 
-function uniqueName(world, makeName) {
-  const used = new Set(allNamed(world).map((item) => item.name?.toLowerCase()).filter(Boolean));
+function uniqueName(world, makeName, extra = []) {
+  const used = new Set(allNamed(world).concat(extra).map((item) => item.name?.toLowerCase()).filter(Boolean));
   for (let attempt = 0; attempt < 250; attempt += 1) {
     const candidate = makeName(world.nextId + attempt, attempt);
     if (!used.has(candidate.toLowerCase())) return candidate;
@@ -179,14 +179,34 @@ function uniqueName(world, makeName) {
   return `${makeName(world.nextId, 0)} ${world.nextId}`;
 }
 
-function placeName(world) {
-  const seedOffset = Math.abs(Math.floor(world.seed * 997));
-  return uniqueName(world, (n) => `${PLACE_A[(n + seedOffset) % PLACE_A.length]}${PLACE_B[(n * 11 + seedOffset * 3 + Math.floor(n / PLACE_A.length)) % PLACE_B.length]}`);
+// Draw each part independently, avoiding recent repeats across the map.
+function named(world, group, templates, items) {
+  const recent = new Set(items.slice(-10).flatMap(item => (item.name || "").toLowerCase().split(/\s+/)));
+  return uniqueName(world, (n, attempt) => {
+    const pick = (list, salt) => list[Math.floor(hash(n + group, salt + attempt * 37, world.seed) * list.length) % list.length];
+    const pattern = pick(templates, 11);
+    return pattern.replace(/@([a-z]+)/g, (_, key, offset) => {
+      const list = nameParts[key];
+      const fresh = list.filter(word => !recent.has(word.toLowerCase()));
+      return pick(fresh.length ? fresh : list, 23 + offset);
+    });
+  }, items);
 }
-
+const nameParts = {
+  root: "Val Kor Mir Tal Oth Zeph Lys Dar Sen Il Or Vey Thal Kai Ael Nor Rhun Sol Is Cal Az Ty Mar Kel Yav Ul Raen".split(" "),
+  end: "ara en ia or is ath un os esh andra oren el an ir ien oth avar erin as ium".split(" "),
+  town: "Bel Car Nym Var Tev Lor Rin Fen Kes Al Tam Dor Sar Len Niv Pol Jor Sid Ves Wen Quill".split(" "),
+  tail: "wick ton burg inna ora aris esca enna ava ille onth agos us ek ia".split(" "),
+  sign: "Kestrel Lantern Opal Sparrow Wolf Thistle Heron Juniper Falcon Laurel Raven Rose Comet Stag Cypress Marigold Compass Otter Willow Ember Orchid Anchor Birch Viper Lark".split(" "),
+  hue: "Silver Gilded Scarlet Quiet Jade Blue Amber Ivory Wild Copper White Hidden Violet Golden Silent Last Emerald Crimson Dancing Azure".split(" "),
+  land: PLACE_A, suffix: PLACE_B, title: KINGDOM_ENDINGS,
+  pact: ALLIANCE_ENDINGS, flag: ALLIANCE_PREFIXES, call: VEHICLE_CALLSIGNS
+};
+function placeName(world) {
+  return named(world, 71, ["@land@suffix","@town@tail","@sign Crossing","@town@tail","@hue Springs","@sign's End","@land@suffix","@town@tail","@sign Hollow","@hue Vale"], world.cities);
+}
 function kingdomName(world) {
-  const seedOffset = Math.abs(Math.floor(world.seed * 613));
-  return uniqueName(world, (n) => `${PLACE_A[(n * 7 + seedOffset) % PLACE_A.length]} ${KINGDOM_ENDINGS[(n * 13 + seedOffset) % KINGDOM_ENDINGS.length]}`);
+  return named(world, 83, ["@root@end","@root@end @title","@hue @title","Crown of @root@end","@sign @title","@root@end","The @hue Lands","Houses of @root@end","@root@end Dominion"], world.factions);
 }
 
 function kingdomColor(world) {
@@ -198,7 +218,7 @@ function allianceName(world) {
   const seedOffset = Math.abs(Math.floor(world.seed * 347));
   const used = new Set((world.diplomacy?.alliances || []).map((item) => item.name.toLowerCase()));
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    const n = world.nextId + attempt, candidate = `${ALLIANCE_PREFIXES[(n * 5 + seedOffset) % ALLIANCE_PREFIXES.length]} ${ALLIANCE_ENDINGS[(n * 11 + seedOffset) % ALLIANCE_ENDINGS.length]}`;
+    const candidate = named(world, 91 + attempt, ["@flag @pact","Pact of the @hue @sign","@sign @pact","@root@end Accord"], world.diplomacy?.alliances || []);
     if (!used.has(candidate.toLowerCase())) return candidate;
   }
   return `World Alliance ${world.nextId}`;
@@ -211,7 +231,7 @@ function creatureName(world, type) {
 
 function vehicleName(world, faction, type) {
   const kind = VEHICLE_TYPES[type]?.name || "Vehicle", seedOffset = Math.abs(Math.floor(world.seed * 277));
-  return uniqueName(world, (n) => `${faction?.name || "Independent"} ${kind} “${VEHICLE_CALLSIGNS[(n * 5 + seedOffset) % VEHICLE_CALLSIGNS.length]}”`);
+  return named(world, 39, [kind+" “@hue @sign”", kind+" “@call”", kind+" “@root@end”", kind+" “@sign @call”"], world.vehicles || []);
 }
 
 function equipmentForRole(role) {
@@ -624,7 +644,7 @@ function addPerson(world, faction, city, role, age = null, parentIds = []) {
 
 function uniqueBuildingName(world, type, cityId = null) {
   const base = buildingName(type), city = world.cities?.find((item) => item.id === cityId);
-  return uniqueName(world, (n, attempt) => `${city?.name ? `${city.name} ` : ""}${base}${attempt ? ` ${n}` : ""}`);
+  return named(world, 59, ["@sign "+base,"@hue @sign "+base,"@town@tail "+base,"@land@suffix "+base,"@root@end "+base], world.buildings || []);
 }
 
 function addBuilding(world, type, x, y, factionId = null, cityId = null) {
@@ -1495,7 +1515,7 @@ function seasonOfTrade(w){
     const city=w.cities.find(c=>c.factionId===f.id&&!stopped(w,c));
     if(!city||!people.length)continue;
     f.treasury=(f.treasury??12)+people.length*.14;
-    f.regime??="Monarchy";f.faith??=city.name+" Way";
+    f.regime??="Monarchy";f.faith??=named(w, 113, ["Path of the @sign","@root@end Rite","The @hue Flame","@sign Covenant","Order of @root@end"],w.factions.map(x=>({name:x.faith})));
     for(const p of people)p.faith??=f.faith;
     if(f.regime==="Republic"&&w.year-(f.term??f.founded)>=4)chooseLeader(w,f);
     const mood=people.reduce((s,p)=>s+p.mood,0)/people.length;
