@@ -1,3 +1,4 @@
+import {Desk,bio,vault,defaults,backupButtons,plague,cast} from "./Extras";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as IconSet from "lucide-react";
 import {
@@ -11,7 +12,7 @@ import "./world-forge.css";
 const SAVE_KEY = "world-forge-save-slots-v2";
 const UPDATE_RESUME_KEY = "world-forge-update-resume-v1";
 const PANEL_WIDTH_KEY = "world-forge-panel-width-v1";
-const SAVE_COUNT = 6;
+const SAVE_COUNT = 100;
 const SCENARIOS = {
   balanced: { name: "Normal World", text: "The complete standard simulation. More world experiments are coming soon." },
 };
@@ -166,7 +167,7 @@ function Dossier({ world, entityRef, onClose, onChange, onInspect, onFollow, fol
         <StatBar label="Luck" value={entity.luck} color="#e7cb69" editable onChange={(v) => setValue("luck", v)} />
       </div>
       <div className="chron"><Occupation label={entity.role === "child" ? "Future job at 16" : entity.role === "ruler" ? "Job after ruling" : "Occupation"} value={entity.jobChoice} change={job => {assignJob(world, entity, job); onChange();}} /></div>
-      <h3>Personal laws</h3><ScopedLaws world={world} entity={entity} onChange={onChange} />
+      {bio(entity,world,onChange)}<h3>Personal laws</h3><ScopedLaws world={world} entity={entity} onChange={onChange} />
       <div className="fact-grid"><div><span>Gender</span><strong>{entity.gender}</strong></div><div><span>Experience</span><strong>{Math.floor(entity.experience)}</strong></div><div><span>Kills</span><strong>{entity.kills}</strong></div><div><span>Job</span><strong>{ROLE_INFO[entity.role]?.name}</strong></div><div><span>Expression</span><strong>{entity.expression || "Neutral"}</strong></div><div className="status-cell"><span>Status</span><strong>{statuses.map((status) => <em key={status}>{status}</em>)}</strong></div><div><span>Born</span><strong>Year {Math.max(0, Math.floor(world.year - entity.ageYears))}</strong></div><div><span>Divine state</span><strong>{world.possessedId === entity.id ? "Possessed" : entity.immortal ? "Immortal" : "Mortal"}</strong></div></div>
       <h3>Traits — click to add or remove</h3><div className="trait-controls">{[...TRAIT_OPTIONS, "Immortal", "Regeneration", "Giant"].map((trait) => <button key={trait} className={entity.traits.includes(trait) ? "active" : ""} onClick={() => toggleTrait(trait)}>{entity.traits.includes(trait) ? "✓ " : "+ "}{trait}</button>)}</div>
       <div className="tag-list">{entity.traits.map((trait) => <span key={trait}>{trait}</span>)}</div>
@@ -211,7 +212,9 @@ function WorldForge() {
   const [geo,setGeo]=useState({custom:false,islands:5,peaks:9,ocean:38,wild:32});
   const bootResume = useMemo(readUpdateResume, []);
   const canvasRef = useRef(null), frameRef = useRef(0), pointerRef = useRef({ down: false, last: "" }), panRef = useRef(null), panelResizeRef = useRef(false), menuAfterSaveRef = useRef(false), keysRef = useRef(new Set()), installPromptRef = useRef(null), followedRef = useRef(null);
-  const worldRef = useRef(bootResume?.world || createWorld(28)), cameraRef = useRef(bootResume?.camera || { x: COLS / 2, y: ROWS / 2, zoom: 1.8 });
+  const worldRef = useRef(null);
+  worldRef.current ??= bootResume?.world || createWorld(28);
+  const cameraRef = useRef(bootResume?.camera || { x: COLS / 2, y: ROWS / 2, zoom: 1.8 });
   const [screen, setScreen] = useState(bootResume ? "game" : "menu"), [scenario, setScenario] = useState("balanced"), [mapType, setMapType] = useState(bootResume?.world?.mapType || "pangaea"), [activeGroup, setActiveGroup] = useState("Observe"), [selectedTool, setSelectedTool] = useState("inspect"), [brush, setBrush] = useState(2);
   const [paused, setPaused] = useState(false), [speed, setSpeed] = useState(1), [revision, setRevision] = useState(0), [hovered, setHovered] = useState(null), [inspected, setInspected] = useState(null), [followed, setFollowed] = useState(null), [cameraUi, setCameraUi] = useState(cameraRef.current);
   const [slots, setSlots] = useState(readSlots), [currentSlot, setCurrentSlot] = useState(null), [saveOpen, setSaveOpen] = useState(false), [menuConfirmOpen, setMenuConfirmOpen] = useState(false), [installOpen, setInstallOpen] = useState(false), [installReady, setInstallReady] = useState(false), [updating, setUpdating] = useState(false);
@@ -238,10 +241,11 @@ function WorldForge() {
 
   const [spawnJob, setSpawnJob] = useState("");
   const motion = useRef(null);
+  const clock=useRef(0);
   const draw = useCallback(() => drawWorld(canvasRef.current, worldRef.current, hovered, brush, inspected, cameraRef.current, selectedTool, motion.current), [hovered, brush, inspected, selectedTool]);
   useEffect(() => {
-    let last = performance.now(), acc = 0;
-    const animate = (now) => { const delta = Math.min(80, now - last); last = now; if (!paused && screen === "game") { acc += delta * speed; while (acc >= 220) { simulateWorld(worldRef.current); acc -= 220; } } 
+    let last = performance.now(), acc = clock.current;
+    const animate = (now) => { const delta = Math.min(80, now - last); last = now; if (!paused && screen === "game") { acc += delta * speed; const deadline=performance.now()+26; while (acc >= 220 && performance.now()<deadline) { simulateWorld(worldRef.current); acc -= 220; } } 
       const w = worldRef.current, id = w.possessedId;
       const actor = id && (w.people.find(p => p.id === id) || w.creatures.find(p => p.id === id));
       if (actor) {
@@ -273,7 +277,7 @@ function WorldForge() {
       } else motion.current = null;
       const ref = followedRef.current; if (!actor && ref) { let target = getEntity(worldRef.current, ref); if (ref.type === "faction") target = worldRef.current.people.find((person) => person.id === target?.leaderId) || worldRef.current.cities.find((city) => city.factionId === ref.id); if (Number.isFinite(target?.x) && Number.isFinite(target?.y)) cameraRef.current = { ...cameraRef.current, x: target.x + .5, y: target.y + .5 }; } draw(); frameRef.current = requestAnimationFrame(animate); };
     frameRef.current = requestAnimationFrame(animate); const timer = setInterval(() => { setCameraUi({ ...cameraRef.current }); setRevision((r) => r + 1); }, 420);
-    return () => { cancelAnimationFrame(frameRef.current); clearInterval(timer); };
+    return () => { clock.current=Math.min(acc,220); cancelAnimationFrame(frameRef.current); clearInterval(timer); };
   }, [draw, paused, speed, screen]);
   useEffect(() => { const resize = () => { moveCamera(cameraRef.current); draw(); }; addEventListener("resize", resize); return () => removeEventListener("resize", resize); }, [draw, moveCamera]);
   useEffect(() => {
@@ -305,15 +309,38 @@ function WorldForge() {
     }
     setSelectedTool(tool.id);
   };
-  const act = (event, force = false) => { const pos = point(event); setHovered(pos); if (!pos) return; const key = `${pos.x}:${pos.y}`; if (!force && pointerRef.current.last === key) return; pointerRef.current.last = key; if (selectedTool === "inspect") setInspected(entityAt(worldRef.current, pos.x, pos.y)); else if(selected?.group==="Forge")notify(power(world,selectedTool,pos.x,pos.y,brush,spec)); else { applyTool(worldRef.current, selectedTool, pos.x, pos.y, brush, spawnJob); syncRealms(world);if (selectedTool === "possess") setInspected(null); } setRevision((r) => r + 1); };
+  const act = (event, force = false) => { const pos = point(event); setHovered(pos); if (!pos) return; const key = `${pos.x}:${pos.y}`; if (!force && pointerRef.current.last === key) return; pointerRef.current.last = key; if(force&&selectedTool!=="inspect"){const h=historyRef.current;h.past.push(JSON.stringify(world));if(h.past.length>6)h.past.shift();h.future=[]} if (selectedTool === "inspect") setInspected(entityAt(worldRef.current, pos.x, pos.y)); else if(selected?.group==="Forge")notify(power(world,selectedTool,pos.x,pos.y,brush,spec)); else if(selected?.group==="Calamities"&&(d.target||selectedTool==="plague"))cast(world,selectedTool,pos.x,pos.y,brush,d); else { applyTool(worldRef.current, selectedTool, pos.x, pos.y, brush, spawnJob); syncRealms(world);if (selectedTool === "possess") setInspected(null); } setRevision((r) => r + 1); };
   const zoomAt = (factor, clientX = null, clientY = null) => { const rect = canvasRef.current?.getBoundingClientRect(); if (!rect) return; const old = cameraRef.current, nextZoom = clamp(old.zoom * factor, .28, 7), base = Math.min(rect.width / COLS, rect.height / ROWS), px = clientX ?? rect.left + rect.width / 2, py = clientY ?? rect.top + rect.height / 2, worldX = old.x + (px - rect.left - rect.width / 2) / (base * old.zoom), worldY = old.y + (py - rect.top - rect.height / 2) / (base * old.zoom); moveCamera({ zoom: nextZoom, x: worldX - (px - rect.left - rect.width / 2) / (base * nextZoom), y: worldY - (py - rect.top - rect.height / 2) / (base * nextZoom) }); };
   const startWorld = () => {
     const next = createWorld(Math.random() * 999, scenario, mapType);
-    shapeWorld(next,geo); worldRef.current = next; followedRef.current = null; setFollowed(null); moveCamera({ x: COLS / 2, y: ROWS / 2, zoom: 1.8 }); setScreen("game"); setSelectedTool("inspect"); setInspected(null); setPaused(false); setCurrentSlot(null); setKingdomId(null); setRevision((r) => r + 1);
+    historyRef.current={past:[],future:[]};setWatch(false);shapeWorld(next,geo); worldRef.current = next; followedRef.current = null; setFollowed(null); moveCamera({ x: COLS / 2, y: ROWS / 2, zoom: 1.8 }); setScreen("game"); setSelectedTool("inspect"); setInspected(null); setPaused(false); setCurrentSlot(null); setKingdomId(null); setRevision((r) => r + 1);
   };
-  const saveTo = (index) => { const snapshot = JSON.parse(JSON.stringify(worldRef.current)), next = [...slots], summary = worldStats(snapshot); next[index] = { savedAt: Date.now(), title: `World — Year ${snapshot.year}`, year: snapshot.year, scenario: snapshot.scenario, mapType: snapshot.mapType, population: summary.population, kingdoms: summary.kingdoms, world: snapshot }; localStorage.setItem(SAVE_KEY, JSON.stringify(next)); setSlots(next); setCurrentSlot(index); setSaveOpen(false); if (menuAfterSaveRef.current) { menuAfterSaveRef.current = false; setScreen("menu"); } };
-  const loadFrom = (index) => { if (!slots[index]?.world) return; const next = normalizeWorld(JSON.parse(JSON.stringify(slots[index].world))); worldRef.current = next; followedRef.current = null; setFollowed(null); setMapType(next.mapType || "pangaea"); moveCamera({ x: COLS / 2, y: ROWS / 2, zoom: 1.8 }); setScreen("game"); setCurrentSlot(index); setInspected(null); setPaused(false); setKingdomId(null); setRevision((r) => r + 1); };
-  const deleteSlot = (index) => { if (!confirm(`Delete World Slot ${index + 1}?`)) return; const next = [...slots]; next[index] = null; localStorage.setItem(SAVE_KEY, JSON.stringify(next)); setSlots(next); };
+  const updateSlot=async(i,record)=>{
+    const info=await vault("slots")||{};
+    info[i]=record;await vault("slots",info);
+    setSlots(old=>old.map((slot,j)=>j===i?record:slot))
+  };
+  const saveTo=async index=>{
+    const w=worldRef.current;
+    if(slots[index]&&index!==currentSlot&&!confirm("Overwrite "+slots[index].title+"?"))return;
+    const title=prompt("World name",slots[index]?.title||"World — Year "+w.year);
+    if(!title?.trim()){menuAfterSaveRef.current=false;return}
+    try{
+      const canvas=document.createElement("canvas");canvas.width=112;canvas.height=72;
+      canvas.getContext("2d").drawImage(canvasRef.current,0,0,112,72);
+      const info=worldStats(w),key="save"+index+"-"+Date.now(),previous=slots[index]?.key;
+      const record={key,title:title.trim().slice(0,60),preview:canvas.toDataURL(),savedAt:Date.now(),year:w.year,mapType:w.mapType,population:info.population,kingdoms:info.kingdoms};
+      await vault(key,w);await updateSlot(index,record);
+      if(previous)vault(previous,null);
+      setCurrentSlot(index);setSaveOpen(false);
+      if(menuAfterSaveRef.current){menuAfterSaveRef.current=false;setScreen("menu")}
+    }catch{alert("Could not save. Check device storage or export the world.")}
+  };
+  const loadFrom=async i=>{
+    try{const slot=slots[i],w=slot.world?structuredClone(slot.world):await vault(slot.key);
+    restore(normalizeWorld(w),i);moveCamera({x:COLS/2,y:ROWS/2,zoom:1.8})}catch{alert("Unable to load this world. Try a backup.")}
+  };
+  const deleteSlot=async i=>{if(confirm("Delete slot "+(i+1)+"?")){await updateSlot(i,null);if(slots[i]?.key)await vault(slots[i].key,null)}};
   const quickSave = () => { const target = currentSlot ?? slots.findIndex((s) => !s); target >= 0 ? saveTo(target) : setSaveOpen(true); };
   const saveAndReturnToMenu = () => { setMenuConfirmOpen(false); const target = currentSlot ?? slots.findIndex((slot) => !slot); menuAfterSaveRef.current = true; if (target >= 0) saveTo(target); else setSaveOpen(true); };
   const requestInstall = async () => { if (installPromptRef.current) { installPromptRef.current.prompt(); const result = await installPromptRef.current.userChoice; if (result.outcome === "accepted") { installPromptRef.current = null; setInstallReady(false); return; } } setInstallOpen(true); };
@@ -331,6 +358,61 @@ function WorldForge() {
   const toggleLaw = (key) => { worldRef.current.laws[key] = !worldRef.current.laws[key]; setRevision((r) => r + 1); };
   const updateFaction = (faction, key, value) => { faction[key] = Number(value); setRevision((r) => r + 1); };
   const toggleFollow = (ref) => { const same = followedRef.current?.type === ref.type && followedRef.current?.id === ref.id && followedRef.current?.x === ref.x && followedRef.current?.y === ref.y; const next = same ? null : { ...ref }; followedRef.current = next; setFollowed(next); if (next) moveCamera({ ...cameraRef.current, zoom: Math.max(2.1, cameraRef.current.zoom) }); };
+
+  const [d,setD]=useState(plague),[keys,setKeys]=useState(()=>JSON.parse(localStorage.getItem("wfKeys")||"null")||defaults);
+  const [film,setFilm]=useState(false),[watch,setWatch]=useState(false),[backups,setBackups]=useState([]);
+  const historyRef=useRef({past:[],future:[]}),shortcut=useRef({});
+  const refresh=()=>setRevision(r=>r+1);
+  const restore=(w,index=null)=>{
+    if(!w)return;
+    worldRef.current=w;historyRef.current={past:[],future:[]};setScreen("game");setPaused(true);setCurrentSlot(index);setMapType(w.mapType);setInspected(null);setKingdomId(null);setWatch(false);setFollowed(null);followedRef.current=null;refresh()
+  };
+  const reverse=(from,to)=>{
+    const h=historyRef.current;
+    if(!h[from].length)return;
+    h[to].push(JSON.stringify(worldRef.current));
+    const next=JSON.parse(h[from].pop());
+    Object.keys(worldRef.current).forEach(key=>delete worldRef.current[key]);
+    Object.assign(worldRef.current,next);setPaused(true);setInspected(null);refresh()
+  };
+  const undo=()=>reverse("past","future"),redo=()=>reverse("future","past");
+  shortcut.current={pause:()=>setPaused(p=>!p),cinema:()=>setFilm(x=>!x),save:quickSave,undo,redo};
+  useEffect(()=>{
+    if(screen!=="game")return;
+    const handle=e=>{
+      if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+      if(e.key==="Escape")setFilm(false);
+      const action=Object.keys(keys).find(k=>keys[k]===e.key.toLowerCase());
+      if(action)shortcut.current[action]();
+    };
+    addEventListener("keydown",handle);return()=>removeEventListener("keydown",handle)
+  },[screen,keys]);
+  useEffect(()=>{
+    if(!watch||screen!=="game")return;
+    let last;
+    const id=setInterval(()=>{
+      const w=worldRef.current;
+      if(w.possessedId)return;
+      const event=w.events.find(e=>e.subject&&e.id!==last);
+      const subject=event&&[...w.people,...w.cities,...w.creatures].find(p=>p.id===event.subject||p.factionId===event.subject);
+      const target=subject||w.cities.find(c=>c.siege||c.occupiedByOld)||w.people.find(p=>p.sick||p.kills)||w.cities[w.year%w.cities.length];
+      if(target){last=event?.id;moveCamera({x:target.x,y:target.y,zoom:3})}
+    },4000);return()=>clearInterval(id)
+  },[watch,screen]);
+  useEffect(()=>{
+    vault("backups").then(a=>setBackups(a||[])).catch(()=>{});
+    vault("slots").then(a=>{if(a)setSlots(old=>old.map((slot,i)=>a[i]===undefined?slot:a[i]))}).catch(()=>{});
+  },[]);
+  useEffect(()=>{
+    if(screen!=="game")return;
+    const timer=setInterval(async()=>{
+      try{
+        const w=worldRef.current,old=await vault("backups")||[],key="auto"+((Number(old[0]?.key.slice(4)??-1)+1)%3);
+        const list=[{key,year:w.year,savedAt:Date.now()},...old.slice(0,2)];
+        await vault(key,w);await vault("backups",list);setBackups(list)
+      }catch{clearInterval(timer);alert("Automatic backup failed. Export your world.")}
+    },60000);return()=>clearInterval(timer)
+  },[screen]);
   const latest = slots.map((slot, index) => ({ slot, index })).filter(({ slot }) => slot).sort((a, b) => b.slot.savedAt - a.slot.savedAt)[0];
 
   if (screen === "menu") return <main className="wf-menu"><div className="wf-grid" /><section className="wf-menu-card">
@@ -342,7 +424,7 @@ function WorldForge() {
     {Object.entries({islands:"Islands",peaks:"Mountains",ocean:"Ocean coverage",wild:"Fantasy biomes"}).map(([k,v])=><div key={k}>{v} · {geo[k]} <input aria-label={v} type="range" min={k==="islands"?1:0} max={k==="islands"?20:k==="peaks"?55:100} value={geo[k]} onChange={e=>setGeo({...geo,custom:true,[k]:+e.target.value})}/></div>)}
   </details><label htmlFor="scenario">World mode</label><select id="scenario" value={scenario} onChange={(e) => setScenario(e.target.value)}><option value="balanced">Normal World</option><option value="coming-soon" disabled>More experiments — coming soon</option></select><p>{SCENARIOS.balanced.text}</p></div>
     <div className="wf-menu-actions"><button className="wf-primary" onClick={startWorld}>{icon("Plus", 18)} Create {geo.custom?"Custom Islands":MAPS[mapType].name}</button>{latest && <button onClick={() => loadFrom(latest.index)}>{icon("Play", 17)} Continue Slot {latest.index + 1}</button>}<button onClick={refreshGame} disabled={updating}>{icon("RefreshCw", 17)} {updating ? "Updating…" : "Reload Update"}</button><button onClick={requestInstall}>{icon("Download", 17)} {installReady ? "Install World Forge" : "Install Game"}</button></div>
-    <section className="wf-saves"><header><div><strong>World Saves</strong><small>Stored on this device</small></div><b>{slots.filter(Boolean).length}/{SAVE_COUNT}</b></header>{slots.map((slot, i) => <article key={i} className={slot ? "filled" : ""}><span>{String(i + 1).padStart(2, "0")}</span><div><strong>{slot?.title || "Empty Slot"}</strong><small>{slot ? `${slot.kingdoms} kingdoms · ${slot.population} people · ${MAPS[slot.mapType]?.name || "Classic Map"}` : "Save a world here"}</small></div>{slot && <><button onClick={() => loadFrom(i)}>Load</button><button onClick={() => deleteSlot(i)} aria-label={`Delete slot ${i + 1}`}>{icon("Trash2", 14)}</button></>}</article>)}</section>
+    <section className="wf-saves"><header><div><strong>World Saves</strong><small>Stored on this device</small></div><b>{slots.filter(Boolean).length}/{SAVE_COUNT}</b></header>{backupButtons(backups,restore)}{slots.map((slot, i) => <article key={i} className={slot ? "filled" : ""}><span>{String(i + 1).padStart(2, "0")}</span><div>{slot?.preview&&<img src={slot.preview} width="56" height="36" alt=""/>}<strong>{slot?.title || "Empty Slot"}</strong><small>{slot ? `${slot.kingdoms} kingdoms · ${slot.population} people · ${MAPS[slot.mapType]?.name || "Classic Map"}` : "Save a world here"}</small></div>{slot && <><button onClick={() => loadFrom(i)}>Load</button><button onClick={() => deleteSlot(i)} aria-label={`Delete slot ${i + 1}`}>{icon("Trash2", 14)}</button></>}</article>)}</section>
     <footer><span>v0.14 · Living Pixel Worlds</span><span>Local · Offline · No account</span></footer>
   </section>{installOpen && <div className="modal-backdrop" onMouseDown={() => setInstallOpen(false)}><section className="modal-card install-card" onMouseDown={(e) => e.stopPropagation()}><span className="modal-icon">{icon("Download", 24)}</span><h2>Install World Forge</h2><p>Open this local game in Chrome or Edge, open the browser menu, and choose “Install World Forge” or “Apps → Install this site as an app.”</p><small>World saves stay on this device. The installed game works offline after its first load.</small><button className="wf-primary" onClick={() => setInstallOpen(false)}>Done</button></section></div>}{updating && <UpdateScreen />}</main>;
 
@@ -350,17 +432,17 @@ function WorldForge() {
   const selectedKingdom=living.find(f=>f.id===kingdomId)||living[0];
   const possessed = world.people.find((person) => person.id === world.possessedId) || world.creatures.find((creature) => creature.id === world.possessedId);
   const dragTools = TERRAIN[selectedTool] || ["fire", "frost", "plague", "barrier", "erasebarrier", "erase"].includes(selectedTool), squareBrush = Boolean(TERRAIN[selectedTool]) || ["barrier", "erasebarrier", "erase"].includes(selectedTool);
-  return <main className="wf-app">
+  return <main className={film?"wf-app film":"wf-app"} onDoubleClick={()=>film&&setFilm(false)}>
     <header className="wf-top"><div className="wf-brand"><span>{icon("Globe2", 20)}</span><div><h1>World Forge</h1><small>Year {world.year} · {seasons[world.season]} · {world.weather.type}</small></div></div><div className="wf-summary"><span>People <b>{stats.population}</b></span><span>Kingdoms <b>{stats.kingdoms}</b></span><span>Wars <b>{stats.wars}</b></span></div><div className="wf-actions"><button onClick={quickSave}>{icon("Save", 15)} Save</button><button onClick={() => setSaveOpen(true)}>{icon("Archive", 15)} Slots</button><button onClick={refreshGame} disabled={updating}>{icon("RefreshCw", 15)} {updating ? "Updating…" : "Update"}</button><button onClick={() => setLawOpen((v) => !v)}>{icon("SlidersHorizontal", 15)} Laws</button><button onClick={() => setMenuConfirmOpen(true)}>{icon("Menu", 15)} Menu</button></div></header>
     <section className="wf-workspace" style={{ "--info-width": `${panelWidth}px` }}>
       <section className="wf-stage">
-        <canvas ref={canvasRef} onContextMenu={(e) => e.preventDefault()} onWheel={(e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.18 : .85, e.clientX, e.clientY); }} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); if (e.button === 1 || e.button === 2 || keysRef.current.has(" ")) { panRef.current = { x: e.clientX, y: e.clientY, camera: { ...cameraRef.current } }; return; } pointerRef.current.down = true; pointerRef.current.last = ""; act(e, true); }} onPointerMove={(e) => { if (panRef.current) { const rect = e.currentTarget.getBoundingClientRect(), tile = Math.min(rect.width / COLS, rect.height / ROWS) * panRef.current.camera.zoom; moveCamera({ ...panRef.current.camera, x: panRef.current.camera.x - (e.clientX - panRef.current.x) / tile, y: panRef.current.camera.y - (e.clientY - panRef.current.y) / tile }); return; } setHovered(point(e)); if (pointerRef.current.down && dragTools) act(e); }} onPointerUp={() => { pointerRef.current.down = false; pointerRef.current.last = ""; panRef.current = null; }} onPointerLeave={() => { pointerRef.current.down = false; panRef.current = null; setHovered(null); }} />
+        <canvas ref={canvasRef} onContextMenu={(e) => e.preventDefault()} onWheel={(e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.18 : .85, e.clientX, e.clientY); }} onPointerDown={(e) => { if(film)return; e.currentTarget.setPointerCapture(e.pointerId); if (e.button === 1 || e.button === 2 || keysRef.current.has(" ")) { panRef.current = { x: e.clientX, y: e.clientY, camera: { ...cameraRef.current } }; return; } pointerRef.current.down = true; pointerRef.current.last = ""; act(e, true); }} onPointerMove={(e) => { if (panRef.current) { const rect = e.currentTarget.getBoundingClientRect(), tile = Math.min(rect.width / COLS, rect.height / ROWS) * panRef.current.camera.zoom; moveCamera({ ...panRef.current.camera, x: panRef.current.camera.x - (e.clientX - panRef.current.x) / tile, y: panRef.current.camera.y - (e.clientY - panRef.current.y) / tile }); return; } setHovered(point(e)); if (pointerRef.current.down && dragTools) act(e); }} onPointerUp={() => { pointerRef.current.down = false; pointerRef.current.last = ""; panRef.current = null; }} onPointerLeave={() => { pointerRef.current.down = false; panRef.current = null; setHovered(null); }} />
         <div className="wf-selected">{icon(selected?.icon || "Circle", 15)}<strong>{selected?.label}</strong><span>{selected?.hint}</span></div>
         <WorldMinimap world={world} camera={cameraUi} revision={revision} onNavigate={(x, y) => moveCamera({ ...cameraRef.current, x, y })} />
         <div className="wf-camera"><button onClick={() => zoomAt(.8)} aria-label="Zoom out">−</button><span>{Math.round(cameraUi.zoom * 100)}%</span><button onClick={() => zoomAt(1.25)} aria-label="Zoom in">+</button><small>Wheel · WASD · right-drag</small></div>
         {followed && <div className="wf-following"><span>{icon("Crosshair", 16)}</span><div><strong>Following {getEntity(world, followed)?.name || "kingdom leader"}</strong><small>The camera stays centered as they move.</small></div><button onClick={() => toggleFollow(followed)}>Stop</button></div>}
         {possessed && <div className="wf-possession"><span>{icon("Gamepad2", 17)}</span><div><strong>Controlling {possessed.name}</strong><small>Move with WASD or arrows · Esc to release</small></div><button onClick={() => { worldRef.current.possessedId = null; setRevision((r) => r + 1); }}>Release</button></div>}
-        <div className="wf-time"><button onClick={() => setPaused((v) => !v)}>{icon(paused ? "Play" : "Pause", 18)}</button>{[1,2,4,8].map((v) => <button key={v} className={speed === v ? "active" : ""} onClick={() => { setSpeed(v); setPaused(false); }}>{v}×</button>)}<span>{paused ? "Paused" : "Running"}</span></div>
+        <div className="wf-time"><button onClick={() => setPaused((v) => !v)}>{icon(paused ? "Play" : "Pause", 18)}</button>{[1,2,4,8,16,32,64].map((v) => <button key={v} className={speed === v ? "active" : ""} onClick={() => { setSpeed(v); setPaused(false); }}>{v}×</button>)}<span>{paused ? "Paused" : "Running"}</span></div>
         {activeGroup==="People" && <div className="forgebar"><Occupation label="New settlers" value={spawnJob} change={setSpawnJob}/><small>Applies to the next group. One founder may become ruler.</small></div>}
         {activeGroup==="Forge"&&<div className="forgebar">
           {selectedTool==="design"&&<BeastEditor spec={spec} setSpec={setSpec}/>}
@@ -371,14 +453,14 @@ function WorldForge() {
         {inspected && <Dossier world={world} entityRef={inspected} onClose={() => setInspected(null)} onChange={() => setRevision((r) => r + 1)} onInspect={setInspected} onFollow={toggleFollow} followed={followed?.type === inspected.type && followed?.id === inspected.id && followed?.x === inspected.x && followed?.y === inspected.y} />}
       </section>
       <div className="panel-resize-handle" role="separator" aria-label="Resize world information panel" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="440" aria-valuenow={panelWidth} aria-valuetext={`${panelWidth} pixels`} tabIndex="0" onPointerDown={(event) => { if (matchMedia("(max-width:780px)").matches) return; event.preventDefault(); panelResizeRef.current = true; event.currentTarget.setPointerCapture?.(event.pointerId); document.body.classList.add("resizing-info-panel"); }} onPointerMove={(event) => { if (!panelResizeRef.current) return; setPanelWidth(clamp(Math.round((window.innerWidth - event.clientX) / 5) * 5, 220, 440)); }} onPointerUp={() => { panelResizeRef.current = false; document.body.classList.remove("resizing-info-panel"); }} onPointerCancel={() => { panelResizeRef.current = false; document.body.classList.remove("resizing-info-panel"); }} onKeyDown={(event) => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault(); setPanelWidth((width) => event.key === "Home" ? 220 : event.key === "End" ? 440 : clamp(width + (event.key === "ArrowLeft" ? 10 : -10), 220, 440)); }}><span /></div>
-      <aside className="wf-info"><header><strong>World Information</strong><small>Drag edge to resize</small></header><section className="wf-harmony"><div><span>World Stability</span><strong>{stats.harmony}%</strong></div><i><em style={{ width: `${stats.harmony}%` }} /></i></section><div className="wf-stat-grid"><div><span>People</span><b>{stats.population}</b></div><div><span>Cities</span><b>{stats.cities}</b></div><div><span>Buildings</span><b>{stats.buildings}</b></div><div><span>Wildlife</span><b>{stats.wildlife}</b></div><div><span>Vehicles</span><b>{stats.vehicles}</b></div><div><span>Wars</span><b>{stats.wars}</b></div></div><Atlas world={world} refresh={()=>setRevision(n=>n+1)}/><section className="wf-kingdom"><h2>Kingdom Control</h2>{living.length ? <><select value={selectedKingdom?.id} onChange={(e) => setKingdomId(e.target.value)}>{living.map((f) => <option value={f.id} key={f.id}>{f.name}</option>)}</select>{selectedKingdom && <div className="realm-controls"><button className="realm-name" onClick={() => setInspected({ type: "faction", id: selectedKingdom.id })}><i style={{ background: selectedKingdom.color }} /><span><strong>{selectedKingdom.name}</strong><small>King: {world.people.find((p) => p.id === selectedKingdom.leaderId)?.name || "No ruler"} · {FACTION_TYPES[selectedKingdom.type]?.gift}</small></span></button><StatBar label="Intelligence" value={selectedKingdom.intelligence} color="#73c7e3" editable onChange={(v) => updateFaction(selectedKingdom, "intelligence", v)} /><StatBar label="Magic" value={selectedKingdom.magic} color="#b48be0" editable onChange={(v) => updateFaction(selectedKingdom, "magic", v)} /><StatBar label="Technology" value={selectedKingdom.technology} color="#e4ad64" editable onChange={(v) => updateFaction(selectedKingdom, "technology", v)} /><StatBar label="Culture" value={selectedKingdom.culture} color="#7fcf9f" editable onChange={(v) => updateFaction(selectedKingdom, "culture", v)} /></div>}</> : <p className="wf-empty">Spawn people and they will found a kingdom, or place one directly with a Kingdom tool.</p>}</section><details className="chron dead-realms"><summary>Dead Kingdoms · {fallen.length}</summary>
+      <aside className="wf-info"><header><strong>World Information</strong><small>Drag edge to resize</small></header><Desk {...{w:world,refresh,d,setD,keys,setKeys,watch,setWatch,undo,redo,restore,backups}} cinema={()=>setFilm(true)} open={(type,item)=>{setInspected({type,id:item.id});const q=type==="faction"?world.cities.find(c=>c.factionId===item.id):item;if(q)moveCamera({x:q.x,y:q.y,zoom:3})}}/><section className="wf-harmony"><div><span>World Stability</span><strong>{stats.harmony}%</strong></div><i><em style={{ width: `${stats.harmony}%` }} /></i></section><div className="wf-stat-grid"><div><span>People</span><b>{stats.population}</b></div><div><span>Cities</span><b>{stats.cities}</b></div><div><span>Buildings</span><b>{stats.buildings}</b></div><div><span>Wildlife</span><b>{stats.wildlife}</b></div><div><span>Vehicles</span><b>{stats.vehicles}</b></div><div><span>Wars</span><b>{stats.wars}</b></div></div><Atlas world={world} refresh={()=>setRevision(n=>n+1)}/><section className="wf-kingdom"><h2>Kingdom Control</h2>{living.length ? <><select value={selectedKingdom?.id} onChange={(e) => setKingdomId(e.target.value)}>{living.map((f) => <option value={f.id} key={f.id}>{f.name}</option>)}</select>{selectedKingdom && <div className="realm-controls"><button className="realm-name" onClick={() => setInspected({ type: "faction", id: selectedKingdom.id })}><i style={{ background: selectedKingdom.color }} /><span><strong>{selectedKingdom.name}</strong><small>King: {world.people.find((p) => p.id === selectedKingdom.leaderId)?.name || "No ruler"} · {FACTION_TYPES[selectedKingdom.type]?.gift}</small></span></button><StatBar label="Intelligence" value={selectedKingdom.intelligence} color="#73c7e3" editable onChange={(v) => updateFaction(selectedKingdom, "intelligence", v)} /><StatBar label="Magic" value={selectedKingdom.magic} color="#b48be0" editable onChange={(v) => updateFaction(selectedKingdom, "magic", v)} /><StatBar label="Technology" value={selectedKingdom.technology} color="#e4ad64" editable onChange={(v) => updateFaction(selectedKingdom, "technology", v)} /><StatBar label="Culture" value={selectedKingdom.culture} color="#7fcf9f" editable onChange={(v) => updateFaction(selectedKingdom, "culture", v)} /></div>}</> : <p className="wf-empty">Spawn people and they will found a kingdom, or place one directly with a Kingdom tool.</p>}</section><details className="chron dead-realms"><summary>Dead Kingdoms · {fallen.length}</summary>
   {!fallen.length&&<small>No kingdoms have fallen.</small>}
   {fallen.map(f=><div key={f.id}><button onClick={()=>setInspected({type:"faction",id:f.id})}>{f.name} · Year {f.fellAt}</button></div>)}
   {!!fallen.length&&<small>Raise a citizen at a grave with Forge → Raise dead to restore their kingdom.</small>}
   </details><DiplomacyLedger world={world} onChange={() => setRevision((r) => r + 1)} onInspect={setInspected} /><WorldHistory events={world.events} /></aside>
     </section>
     {lawOpen && <aside className="law-panel"><header><div><span>Simulation Rules</span><h2>World Laws</h2></div><button onClick={() => setLawOpen(false)}>×</button></header><label><span><strong>Gravity</strong><small>Changes walking speed</small></span><select aria-label="Gravity" value={world.gravity??1} onChange={e=>{world.gravity=+e.target.value;setRevision(r=>r+1)}}><option value="0.5">Low · 0.5×</option><option value="1">Normal · 1×</option><option value="2">Heavy · 2×</option></select></label>{Object.entries(world.laws).map(([key, value]) => <label key={key}><span><strong>{key.replace(/([A-Z])/g, " $1")}</strong><small>{value ? "Enabled" : "Disabled"}</small></span><input type="checkbox" checked={value} onChange={() => toggleLaw(key)} /></label>)}<label className="claim-time"><span><strong>Territory claim time</strong><small>{world.claimTime} ticks · {(world.claimTime * .22).toFixed(1)} seconds at 1×</small></span><input type="range" min="4" max="96" step="2" value={world.claimTime} onChange={(event) => { world.claimTime = Number(event.target.value); setRevision((r) => r + 1); }} /></label><p className="law-note">A resident must stand on unclaimed land beside its kingdom for this long. The flag and bar show progress.</p></aside>}
-    {saveOpen && <div className="modal-backdrop" onMouseDown={() => { menuAfterSaveRef.current = false; setSaveOpen(false); }}><section className="modal-card save-modal" onMouseDown={(e) => e.stopPropagation()}><div className="modal-heading"><div><span>World Saves</span><h2>Choose a slot</h2></div><button onClick={() => { menuAfterSaveRef.current = false; setSaveOpen(false); }}>×</button></div><div className="modal-slots">{slots.map((slot, i) => <button key={i} onClick={() => saveTo(i)}><span>{String(i + 1).padStart(2,"0")}</span><div><strong>{slot?.title || "Empty Slot"}</strong><small>{slot ? `${slot.population} people · ${slot.kingdoms} kingdoms` : "Save this world here"}</small></div>{icon("Save", 15)}</button>)}</div></section></div>}
+    {saveOpen && <div className="modal-backdrop" onMouseDown={() => { menuAfterSaveRef.current = false; setSaveOpen(false); }}><section className="modal-card save-modal" onMouseDown={(e) => e.stopPropagation()}><div className="modal-heading"><div><span>World Saves</span><h2>Choose a slot</h2></div><button onClick={() => { menuAfterSaveRef.current = false; setSaveOpen(false); }}>×</button></div><div className="modal-slots">{slots.map((slot, i) => <button key={i} onClick={() => saveTo(i)}><span>{String(i + 1).padStart(2,"0")}</span><div>{slot?.preview&&<img src={slot.preview} width="56" height="36" alt=""/>}<strong>{slot?.title || "Empty Slot"}</strong><small>{slot ? `${slot.population} people · ${slot.kingdoms} kingdoms` : "Save this world here"}</small></div>{icon("Save", 15)}</button>)}</div></section></div>}
     {menuConfirmOpen && <div className="modal-backdrop" onMouseDown={() => setMenuConfirmOpen(false)}><section className="modal-card" onMouseDown={(event) => event.stopPropagation()}><span className="modal-icon">{icon("Save", 24)}</span><h2>Save before returning?</h2><p>Your world keeps running until you choose. Saving stores it in the current slot or the next empty slot.</p><div className="menu-confirm-actions"><button onClick={saveAndReturnToMenu}>{icon("Save", 15)} Save & Return to Menu</button><button className="danger" onClick={() => { setMenuConfirmOpen(false); setScreen("menu"); }}>{icon("Menu", 15)} Return Without Saving</button><button onClick={() => setMenuConfirmOpen(false)}>Cancel</button></div></section></div>}
     {updating && <UpdateScreen />}
   </main>;

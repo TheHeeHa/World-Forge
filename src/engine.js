@@ -1093,7 +1093,7 @@ export function simulateWorld(world) {
     }
   }
   world.effects = (world.effects || []).filter((effect) => effect.until > world.ticks);
-  if (world.ticks % YEAR_TICKS === 0) world.year += 1;
+  if (world.ticks % YEAR_TICKS === 0) { world.year += 1; chronicle(world); }
   world.season = Math.floor((world.ticks % YEAR_TICKS) / 4);
   if (world.weather.until <= world.ticks) world.weather.type = "clear";
 
@@ -1138,7 +1138,7 @@ export function simulateWorld(world) {
     const enemy = world.people.find((other) => other !== person && other.factionId !== person.factionId && distance(other, person) < 1.3);
     if (enemy && !frozen.has(enemy) && effectiveLaw(world, "wars", person)) {
       const relation = world.factions.find((f) => f.id === person.factionId)?.relations[enemy.factionId] ?? 0;
-      if (relation < -35 && ["guard", "ruler"].includes(person.role)) { const weapon = EQUIPMENT_CATALOG[person.equipment?.weapon], armor = EQUIPMENT_CATALOG[enemy.equipment?.armor]; const damage = Math.max(1, 1.5 + person.strength * .045 + person.magic * .02 + (weapon?.damage || 0) * .18 - enemy.strength * .01 - (armor?.defense || 0) * .07); bond(world,person,enemy,true); spark(world,enemy,"−"+Math.ceil(damage),"#ffa775"); enemy.health -= damage * (person.grudges?.[enemy.id]?.year < world.year ? 1.2 : 1); person.emote = "⚔️"; person.emoteUntil = world.ticks + 3; if (enemy.health <= 0) { enemy.deathCause = `combat with ${person.name}`; enemy.slayer=person.id; person.kills += 1; person.experience += 12; person.history.unshift(`Defeated ${enemy.name} in year ${world.year}.`); } }
+      if (relation < -35 && ["guard", "ruler"].includes(person.role)) { const weapon = EQUIPMENT_CATALOG[person.equipment?.weapon], armor = EQUIPMENT_CATALOG[enemy.equipment?.armor]; const damage = Math.max(1, 1.5 + rankOf(person)*.24 + (titleOf(person)==="Villain"?3:0) + person.strength * .045 + person.magic * .02 + (weapon?.damage || 0) * .18 - enemy.strength * .01 - (armor?.defense || 0) * .07); bond(world,person,enemy,true); spark(world,enemy,"−"+Math.ceil(damage),"#ffa775"); enemy.health -= damage * (person.grudges?.[enemy.id]?.year < world.year ? 1.2 : 1); person.emote = "⚔️"; person.emoteUntil = world.ticks + 3; if (enemy.health <= 0) { enemy.deathCause = `combat with ${person.name}`; enemy.slayer=person.id; person.kills += 1; person.experience += 12; person.history.unshift(`Defeated ${enemy.name} in year ${world.year}.`); } }
     }
   }
 
@@ -1611,6 +1611,13 @@ function inherit(w,c,a,b){
   if(c.isGiant)c.traits.push("Giant");
   c.hue=(Math.random()<.5?a:b)?.hue||a.hue||Math.floor(Math.random()*360);
   const isolated=!w.cities.some(q=>q.id!==c.homeId&&distance(c,q)<24);
+  c.subspecies=a.subspecies||b?.subspecies;
+  if(isolated&&c.generation%3===0){
+    const origin=w.cities.find(city=>city.id===c.homeId)?.name||"Wild";
+    c.subspecies=origin+" "+(c.magic>c.strength?"Starborn":"Stonekin");
+    pushEvent(w,"A subspecies emerged: "+c.subspecies,"wonder");
+  }
+  if(c.subspecies)c[c.subspecies.endsWith("Starborn")?"magic":"strength"]+=6;
   if(Math.random()<.12||(isolated&&c.generation%3===0)){
     const k=["magic","strength","speed"][Math.floor(Math.random()*3)];
     c[k]+=18;c.hue=(c.hue+90)%360;c.traits.push("Mutant");
@@ -1679,7 +1686,8 @@ function pulse(w){
   for(const f of w.factions.filter(f=>!f.fallen)){
     const residents=living.filter(p=>p.factionId===f.id),home=w.cities.find(c=>c.factionId===f.id);
     if(!home)continue;
-    const enemy=w.cities.filter(c=>f.relations[c.factionId]<-35&&!stopped(w,c)).sort((a,b)=>distance(home,a)-distance(home,b))[0];
+    const decree=w.cities.find(c=>c.id===f.command);
+    const enemy=decree?.factionId===f.id?null:decree||w.cities.filter(c=>f.relations[c.factionId]<-35&&!stopped(w,c)).sort((a,b)=>distance(home,a)-distance(home,b))[0];
     const war=enemy&&effectiveLaw(w,"wars",f);
     const army=residents.filter(p=>p.role==="guard"||p.role==="ruler").sort((a,b)=>b.strength+b.experience-a.strength-a.experience);
     if(war&&army.length<Math.floor(residents.length/4)){
@@ -1699,12 +1707,16 @@ function pulse(w){
       }
       if(n>=0){
         const defend=!war||(n===army.length-1&&n>1);
-        const goal=defend?home:enemy;
+        const goal=defend?(decree?.factionId===f.id?decree:home):enemy;
         p.order={x:goal.x+n%3-1,y:goal.y+Math.floor(n/3)%3};
         p.intent=(n===0?"General · ":"")+(defend?"Defending ":"Sieging ")+goal.name;
         p.embarked=false;
         if(!defend){
-          if(distance(p,goal)<4)siege++;
+          const range={Ram:2,Catapult:5,Cannon:7}[p.engine]||4;
+          if(distance(p,goal)<=range){
+            siege+=({Ram:6,Catapult:3,Cannon:4}[p.engine]||1);
+            if(p.engine)spark(w,goal,p.engine,"#ffd376");
+          }
           const ship=w.vehicles.find(v=>v.factionId===f.id&&["boat","carrier","warship"].includes(v.type));
           if(ship&&distance(ship,p)<4&&tileAt(w,p.x,p.y)?.type!=="water")p.transport=true;
           if(p.transport&&distance(p,goal)>2){
@@ -1727,7 +1739,7 @@ function pulse(w){
       enemy.siege=(enemy.siege||0)+siege;
       spark(w,enemy,"⚔ "+enemy.siege,"#ffdb7c");
       if(enemy.siege>=12+enemy.level*3+(enemy.ramparts?10:0)){
-        const old=enemy.factionId;enemy.siege=0;enemy.factionId=f.id;
+        const old=enemy.factionId;enemy.occupiedByOld=enemy.occupiedByOld===f.id?null:old;enemy.resistance=0;delete f.command;enemy.siege=0;enemy.factionId=f.id;
         for(const q of [...w.buildings,...w.people])if((q.cityId===enemy.id||q.homeId===enemy.id)&&q.factionId===old){
           q.factionId=f.id;if(q.role==="ruler")retire(q);
         }
@@ -1791,3 +1803,70 @@ export function lensColor(s,key){
   return "hsl("+(key==="disease"?165-ratio*165:226-ratio*180)+" 85% 55%)";
 }
 
+
+export const ranks="Recruit,Private,Corporal,Sergeant,Staff Sergeant,Sergeant Major,Lieutenant,Captain,Major,Colonel,Brigadier,General,Marshal".split(",");
+export function renown(p){
+  return Math.min(100,Math.floor((p.experience||0)/3)+p.kills*6+(p.friendIds?.length||0)*3);
+}
+export function titleOf(p){
+  return p.legend || (p.kills>=7?"Villain":renown(p)>=30?"Hero":"Citizen");
+}
+export function rankOf(p){
+  return Math.min(ranks.length-1,Math.floor(((p.service||0)+p.experience/4+p.kills*2)/4));
+}
+function chronicle(w){
+  const records=w.records??={},award=(key,p,value)=>{
+    if(value>(records[key]?.value||0))records[key]={name:p.name,value:Math.floor(value)};
+  };
+  for(const war of w.diplomacy?.wars||[]){
+    award("Longest war (years)",{name:[war.attackerId,war.defenderId].map(id=>w.factions.find(f=>f.id===id)?.name||"Lost realm").join(" vs ")},(war.endedYear??w.year)-war.startedYear);
+  }
+  for(const f of w.factions)award("Largest kingdom",f,w.people.filter(p=>p.factionId===f.id).length);
+  for(const c of w.creatures)award("Strongest beast (max HP)",c,c.maxHealth||c.health);
+  for(const c of w.cities){
+    if(!c.occupiedByOld || stopped(w,c))continue;
+    const locals=w.people.filter(p=>p.homeId===c.id);
+    c.resistance=Math.max(0,(c.resistance||0)+(c.food<5||locals.some(p=>p.mood<45)?18:5));
+    if(c.resistance>=100 && w.factions.some(f=>f.id===c.occupiedByOld)&&effectiveLaw(w,"wars",c)){
+      const owner=c.factionId;c.factionId=c.occupiedByOld;
+      for(const q of [...locals,...w.buildings.filter(b=>b.cityId===c.id)])if(q.factionId===owner){q.factionId=c.factionId;if(q.role==="ruler")retire(q)}
+      for(const t of w.tiles)if(t.cityId===c.id)t.owner=c.factionId;
+      pushEvent(w,c.name+" overthrew its occupiers.","danger");delete c.occupiedByOld;c.resistance=0;
+    }
+  }
+  for(const p of w.people){
+    if(stopped(w,p))continue;
+    award("Oldest citizen",p,p.ageYears);award("Deadliest warrior",p,p.kills);
+    const home=w.cities.find(c=>c.id===p.homeId),f=w.factions.find(q=>q.id===p.factionId);
+    if(p.role==="guard")p.service=(p.service||0)+1;
+    if(titleOf(p)==="Hero")p.health=Math.min(p.maxHealth,p.health+6);
+    if(titleOf(p)==="Villain")for(const q of w.people)if(q!==p&&distance(q,p)<3)q.mood=Math.max(0,q.mood-4);
+    if(!p.sick)delete p.strain;
+    if(p.strain){
+      const d=p.strain;
+      if(d.symptom==="Fever")hurt(w,p,d.severity,d.name);
+      else if(d.symptom==="Exhaustion")p.hunger=Math.max(0,p.hunger-d.severity);
+      else p.mood=Math.max(0,p.mood-d.severity);
+      for(const q of w.people)if(!q.sick&&!stopped(w,q)&&distance(p,q)<3&&matches(q,d.target)&&Math.random()*100<d.spread){q.sick=true;q.strain={...d}}
+    }
+    if(!home||!f)continue;
+    p.coins??=0;
+    if(p.ageYears>=16)p.coins+=1+Math.floor(renown(p)/25)+(p.role==="merchant"?2:0);
+    if(p.hunger<50&&p.coins>=2&&home.food>=1){p.coins-=2;home.food--;p.hunger=Math.min(100,p.hunger+30);f.treasury+=2}
+    if(p.coins>=30&&!p.property){
+      const house=w.buildings.find(b=>b.cityId===home.id&&b.type==="house"&&!w.people.some(q=>q.property===b.id));
+      if(house){p.property=house.id;p.coins-=30;f.treasury+=30}
+    }
+    if(!["guard","ruler"].includes(p.role)&&!p.refugee&&w.people.some(q=>f.relations[q.factionId]<-35&&distance(q,p)<6)){
+      const safe=w.cities.filter(c=>c.factionId!==f.id&&(f.relations[c.factionId]||0)>=0&&c.food>8&&!c.occupiedByOld).sort((a,b)=>distance(a,p)-distance(b,p))[0];
+      if(safe){p.refugee=f.name;p.homeId=safe.id;p.factionId=safe.factionId;p.x=safe.x;p.y=safe.y;pushEvent(w,p.name+" fled "+f.name+" for "+safe.name,"birth",p.id)}
+    }
+  }
+  const badges=w.badges??=[];
+  for(const [label,ok] of [["First crown",w.factions.length],["A crowded world",w.people.length>=100],["Century",w.year>=100],["New horizons",w.people.some(p=>p.subspecies)],["Unlikely refuge",w.people.some(p=>p.refugee)],["Living legend",w.people.some(p=>titleOf(p)==="Hero")],["The resistance",w.cities.some(c=>c.occupiedByOld)]]){
+    if(ok&&!badges.includes(label)){badges.push(label);pushEvent(w,"Achievement · "+label,"wonder")}
+  }
+}
+export function matches(p,target){
+  return !target||target===p.species||target===p.factionId;
+}

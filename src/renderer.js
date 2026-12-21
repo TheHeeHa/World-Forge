@@ -361,6 +361,19 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
   }
   if(hovered&&["stasis","singularity","revive","fuse","clearField"].includes(selectedTool))ring(hovered,brush,"#ffefbe","#fff3b514");
   ctx.restore();
+  ctx.save();
+  ctx.font="bold 11px system-ui";ctx.textAlign="center";
+  for(const c of world.cities)if(c.occupiedByOld){
+    const x=(c.x+.5)*tileW,y=(c.y+.5)*tileW;
+    ctx.strokeStyle="#ff8848";ctx.lineWidth=2;ctx.setLineDash([5,3]);
+    ctx.beginPath();ctx.arc(x,y,4*tileW,0,7);ctx.stroke();
+    ctx.fillStyle="#491e14";ctx.fillRect(x-52,y-29,104,16);
+    ctx.fillStyle="#ffcf92";ctx.fillText("Occupied "+Math.min(100,c.resistance||0)+"%",x,y-17);
+  }
+  if(tileW>5)for(const p of world.people)if(p.engine||p.refugee){
+    ctx.fillStyle="#ffedbb";ctx.fillText(p.engine||"⚑",(p.x+.5)*tileW,p.y*tileW-4);
+  }
+  ctx.restore();
   if (hovered && selectedTool === "inspect") {
     ctx.strokeStyle="#ffefad";ctx.lineWidth=1;
     ctx.strokeRect(hovered.x*tileW,hovered.y*tileH,tileW,tileH);

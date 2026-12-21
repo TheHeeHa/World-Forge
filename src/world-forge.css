@@ -216,3 +216,13 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:2px soli
 
 
 .atlas{flex:none;margin:8px;max-height:58vh;overflow:auto}.atlas canvas{position:static!important;height:auto!important;aspect-ratio:4/3}.scenario-picker .chron{grid-column:1/-1;margin:0}.scenario-picker .chron input[type=range]{width:42%;vertical-align:middle;accent-color:#79e7b8}.scenario-picker .chron label{font:12px system-ui;color:#c8dada}
+.wf-menu .wf-saves,.wf-app .modal-slots{max-height:60vh;overflow:auto}
+.wf-saves img,.modal-slots img{float:left;margin-right:6px;border-radius:4px}
+.wf-app .wf-time{max-width:96%;overflow:auto}
+.wf-time button{flex-shrink:0}
+.chron summary{cursor:pointer;color:#a8efce;padding:6px 0}
+.chron select,.chron input{max-width:95%}
+.chron label{display:block;margin:5px 0}
+.chron input{background:#182a32;color:white;border:1px solid #52707a;padding:4px}
+.wf-app.film .wf-top,.film .wf-workspace>:not(.wf-stage),.film .wf-stage>:not(canvas){display:none!important}
+.wf-app.film,.film .wf-workspace,.film .wf-stage{display:block!important;width:100vw!important;height:100vh!important}
