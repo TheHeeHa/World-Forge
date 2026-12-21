@@ -216,6 +216,7 @@ function WorldForge() {
   worldRef.current ??= bootResume?.world || createWorld(28);
   const cameraRef = useRef(bootResume?.camera || { x: COLS / 2, y: ROWS / 2, zoom: 1.8 });
   const [screen, setScreen] = useState(bootResume ? "game" : "menu"), [scenario, setScenario] = useState("balanced"), [mapType, setMapType] = useState(bootResume?.world?.mapType || "pangaea"), [activeGroup, setActiveGroup] = useState("Observe"), [selectedTool, setSelectedTool] = useState("inspect"), [brush, setBrush] = useState(2);
+  const [speedOpen, setSpeedOpen] = useState(true);
   const [paused, setPaused] = useState(false), [speed, setSpeed] = useState(1), [revision, setRevision] = useState(0), [hovered, setHovered] = useState(null), [inspected, setInspected] = useState(null), [followed, setFollowed] = useState(null), [cameraUi, setCameraUi] = useState(cameraRef.current);
   const [slots, setSlots] = useState(readSlots), [currentSlot, setCurrentSlot] = useState(null), [saveOpen, setSaveOpen] = useState(false), [menuConfirmOpen, setMenuConfirmOpen] = useState(false), [installOpen, setInstallOpen] = useState(false), [installReady, setInstallReady] = useState(false), [updating, setUpdating] = useState(false);
   const [lawOpen, setLawOpen] = useState(false), [kingdomId, setKingdomId] = useState(null), [panelWidth, setPanelWidth] = useState(readPanelWidth);
@@ -442,7 +443,12 @@ function WorldForge() {
         <div className="wf-camera"><button onClick={() => zoomAt(.8)} aria-label="Zoom out">−</button><span>{Math.round(cameraUi.zoom * 100)}%</span><button onClick={() => zoomAt(1.25)} aria-label="Zoom in">+</button><small>Wheel · WASD · right-drag</small></div>
         {followed && <div className="wf-following"><span>{icon("Crosshair", 16)}</span><div><strong>Following {getEntity(world, followed)?.name || "kingdom leader"}</strong><small>The camera stays centered as they move.</small></div><button onClick={() => toggleFollow(followed)}>Stop</button></div>}
         {possessed && <div className="wf-possession"><span>{icon("Gamepad2", 17)}</span><div><strong>Controlling {possessed.name}</strong><small>Move with WASD or arrows · Esc to release</small></div><button onClick={() => { worldRef.current.possessedId = null; setRevision((r) => r + 1); }}>Release</button></div>}
-        <div className="wf-time"><button onClick={() => setPaused((v) => !v)}>{icon(paused ? "Play" : "Pause", 18)}</button>{[1,2,4,8,16,32,64].map((v) => <button key={v} className={speed === v ? "active" : ""} onClick={() => { setSpeed(v); setPaused(false); }}>{v}×</button>)}<span>{paused ? "Paused" : "Running"}</span></div>
+        <div className="wf-time">
+          <button aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(v => !v)}>{icon(paused ? "Play" : "Pause", 18)}</button>
+          <button aria-expanded={speedOpen} aria-label={speedOpen ? "Collapse speeds" : "Expand speeds"} onClick={() => setSpeedOpen(v => !v)}>{icon(speedOpen ? "ChevronLeft" : "ChevronRight", 18)}</button>
+          {speedOpen ? [1,2,4,8,16,32,64].map(v => <button key={v} className={speed === v ? "active" : ""} onClick={() => { setSpeed(v); setPaused(false); }}>{v}×</button>) : <strong style={{padding:"0 6px",color:"#86efce"}}>{speed}×</strong>}
+          {speedOpen && <span>{paused ? "Paused" : "Running"}</span>}
+        </div>
         {activeGroup==="People" && <div className="forgebar"><Occupation label="New settlers" value={spawnJob} change={setSpawnJob}/><small>Applies to the next group. One founder may become ruler.</small></div>}
         {activeGroup==="Forge"&&<div className="forgebar">
           {selectedTool==="design"&&<BeastEditor spec={spec} setSpec={setSpec}/>}
