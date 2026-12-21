@@ -110,8 +110,8 @@ function drawBuilding(ctx, building, faction, tileW, tileH) {
 function drawPerson(ctx, person, faction, tileW, tileH, selected, claimTime = 20) {
   const scale = Math.max(.75, Math.min(tileW, tileH) / 11) * (person.isGiant ? 1.4 : 1);
   const x = Math.round((person.x + .5) * tileW);
-  const phase = (person.animTick || 0) % 4, walking = Boolean(person.moving), bob = walking ? (phase % 2 ? -scale * .45 : 0) : phase === 0 ? -scale * .18 : 0;
-  const y = Math.round((person.y + .72) * tileH + bob), step = walking && phase % 2 ? scale : 0;
+  const phase = (person.animTick || 0) % 4, walking = Boolean(person.moving), bob = person.stride != null ? -scale * .45 * person.stride : walking ? (phase % 2 ? -scale * .45 : 0) : phase === 0 ? -scale * .18 : 0;
+  const y = Math.round((person.y + .72) * tileH + bob), step = person.stride != null ? scale * person.stride : walking && phase % 2 ? scale : 0;
   const species = person.species || faction?.type;
   const skin = person.curse==="stone"?"#909399":person.curse==="undead"?"#a6da65":person.curse==="wolf"?"#996342":species === "aether" ? "#83a858" : species === "cinder" ? "#c8895f" : species === "tide" ? "#efd0a5" : "#d8a16f";
   const outfit = person.hue!=null?"hsl("+person.hue+" 65% 56%)":faction?.color || "#ded6b5";
@@ -215,7 +215,7 @@ function drawVehicle(ctx, vehicle, faction, tileW, tileH, selected) {
   else { pixel(ctx, x - 7 * s, y - 2 * s, 14 * s, 3 * s, color); pixel(ctx, x - 2 * s, y - 5 * s, 5 * s, 7 * s, dark); pixel(ctx, x - 8 * s, y - s, 3 * s, s, "#d8e4e4"); pixel(ctx, x + 6 * s, y - s, 3 * s, s, "#d8e4e4"); }
 }
 
-export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = { x: COLS / 2, y: ROWS / 2, zoom: 1 }, selectedTool = "inspect") {
+export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = { x: COLS / 2, y: ROWS / 2, zoom: 1 }, selectedTool = "inspect", motion = null) {
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -282,8 +282,9 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
     ctx.restore();
   }
   if (camera.zoom >= 1.02) for (const vehicle of world.vehicles || []) drawVehicle(ctx, vehicle, factionMap[vehicle.factionId], tileW, tileH, selectedRef?.type === "vehicle" && selectedRef.id === vehicle.id);
-  if (camera.zoom >= 1.15) for (const creature of world.creatures) drawCreature(ctx, creature, tileW, tileH, selectedRef?.type === "creature" && selectedRef.id === creature.id);
-  if (camera.zoom >= 1.12) for (const person of world.people) drawPerson(ctx, person, factionMap[person.factionId], tileW, tileH, selectedRef?.type === "person" && selectedRef.id === person.id, world.claimTime || 20);
+  const pose = unit => motion?.actor === unit ? {...unit, x:motion.x, y:motion.y, stride:motion.stride} : unit;
+  if (camera.zoom >= 1.15) for (const creature of world.creatures) drawCreature(ctx, pose(creature), tileW, tileH, selectedRef?.type === "creature" && selectedRef.id === creature.id);
+  if (camera.zoom >= 1.12) for (const person of world.people) drawPerson(ctx, pose(person), factionMap[person.factionId], tileW, tileH, selectedRef?.type === "person" && selectedRef.id === person.id, world.claimTime || 20);
   if (camera.zoom >= 1.25 && tileW > 9) for (const city of world.cities) {
     ctx.font = `bold ${Math.max(7, Math.floor(tileW * .72))}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
     const label = city.name.toUpperCase(); const tx = (city.x + .5) * tileW, ty = (city.y - 1) * tileH;

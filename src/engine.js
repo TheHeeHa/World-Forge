@@ -132,11 +132,11 @@ export const VEHICLE_TYPES = {
   warship: { name: "Warship", health: 340, habitat: "water", damage: 25, range: 6.5 }, carrier: { name: "Aircraft Carrier", health: 460, habitat: "water", damage: 20, range: 9 },
 };
 
-const MALE_FIRST = ["Aiden", "Arthur", "Benjamin", "Caleb", "Damon", "Daniel", "Elias", "Felix", "Gabriel", "Henry", "Hugo", "Isaac", "Jasper", "Jonah", "Leo", "Marcus", "Milo", "Owen", "Rafael", "Silas", "Theo", "Victor", "Xavier", "Zane"];
-const FEMALE_FIRST = ["Alina", "Amara", "Beatrice", "Camila", "Celia", "Clara", "Diana", "Elise", "Eva", "Freya", "Grace", "Hana", "Iris", "Isla", "Julia", "Kira", "Lila", "Lucia", "Maya", "Nadia", "Nora", "Rhea", "Samira", "Sofia", "Talia", "Valerie", "Willow", "Yara"];
-const NEUTRAL_FIRST = ["Alex", "Avery", "Emery", "Harper", "Jamie", "Jordan", "Kai", "Morgan", "Quinn", "Robin", "Rowan", "Sage", "Taylor"];
+const MALE_FIRST = ["Idris","Kaito","Ravi","Zane","Orion","Finn","Malik","Dmitri","Enzo","Arjun","Otis","Niko","Tariq","Leif","Diego", "Aiden", "Arthur", "Benjamin", "Caleb", "Damon", "Daniel", "Elias", "Felix", "Gabriel", "Henry", "Hugo", "Isaac", "Jasper", "Jonah", "Leo", "Marcus", "Milo", "Owen", "Rafael", "Silas", "Theo", "Victor", "Xavier", "Zane"];
+const FEMALE_FIRST = ["Zuri","Mei","Nadia","Opal","Saanvi","Leila","Astrid","Yara","Esme","Nia","Thalia","Marisol","Priya","Rhea","Gwen", "Alina", "Amara", "Beatrice", "Camila", "Celia", "Clara", "Diana", "Elise", "Eva", "Freya", "Grace", "Hana", "Iris", "Isla", "Julia", "Kira", "Lila", "Lucia", "Maya", "Nadia", "Nora", "Rhea", "Samira", "Sofia", "Talia", "Valerie", "Willow", "Yara"];
+const NEUTRAL_FIRST = ["Echo","Sky","River","Kit","Cedar","Storm","Ash","Jules","Indigo","Phoenix","Sol","Remy", "Alex", "Avery", "Emery", "Harper", "Jamie", "Jordan", "Kai", "Morgan", "Quinn", "Robin", "Rowan", "Sage", "Taylor"];
 const FIRST = [...MALE_FIRST, ...FEMALE_FIRST, ...NEUTRAL_FIRST];
-const LAST = ["Adler", "Bennett", "Brooks", "Campbell", "Carter", "Chen", "Clark", "Cooper", "Cruz", "Davis", "Diaz", "Ellis", "Fisher", "Flores", "Foster", "Garcia", "Gray", "Green", "Hall", "Hayes", "Hill", "Howard", "Hughes", "James", "Kim", "King", "Lee", "Lewis", "Lopez", "Martin", "Miller", "Moore", "Morgan", "Nguyen", "Ortiz", "Patel", "Price", "Reed", "Rivera", "Ross", "Scott", "Shaw", "Singh", "Smith", "Stone", "Taylor", "Thomas", "Turner", "Walker", "Ward", "Wright", "Young"];
+const LAST = ["Okafor","Vega","Park","Laurent","Nakamura","Das","Stonebrook","Khan","Silva","Patel","Reyes","Alvarado","Berg","Ito","Kapoor","Finch","Moss", "Adler", "Bennett", "Brooks", "Campbell", "Carter", "Chen", "Clark", "Cooper", "Cruz", "Davis", "Diaz", "Ellis", "Fisher", "Flores", "Foster", "Garcia", "Gray", "Green", "Hall", "Hayes", "Hill", "Howard", "Hughes", "James", "Kim", "King", "Lee", "Lewis", "Lopez", "Martin", "Miller", "Moore", "Morgan", "Nguyen", "Ortiz", "Patel", "Price", "Reed", "Rivera", "Ross", "Scott", "Shaw", "Singh", "Smith", "Stone", "Taylor", "Thomas", "Turner", "Walker", "Ward", "Wright", "Young"];
 export const TRAIT_OPTIONS = ["Curious", "Brave", "Kind", "Stubborn", "Patient", "Restless", "Greedy", "Generous", "Solitary", "Joyful", "Cautious", "Ambitious", "Peaceful", "Aggressive", "Fertile", "Genius", "Strong", "Fast", "Lucky"];
 const TRAITS = TRAIT_OPTIONS.slice(0, 12);
 export const ANIMAL_TRAITS = ["Swift", "Strong", "Curious", "Aggressive", "Gentle", "Hardy", "Lucky", "Nocturnal", "Albino", "Clever", "Skittish", "Loyal"];
@@ -145,7 +145,7 @@ export const ANIMAL_TRAIT_OPTIONS = [...new Set([...SHARED_LIFE_TRAITS, ...ANIMA
 const PLACE_A = ["Alder", "Ash", "Black", "Bright", "Cedar", "Clear", "Cold", "Dawn", "Deep", "East", "Fair", "Fox", "Gold", "Grand", "High", "Iron", "Lake", "Long", "Moon", "North", "Oak", "Old", "Pine", "Red", "River", "Silver", "South", "Spring", "Stone", "Storm", "Sun", "West", "White", "Wild", "Wolf"];
 const PLACE_B = ["bay", "bridge", "brook", "burg", "cliff", "cross", "dale", "fall", "field", "ford", "gate", "haven", "heim", "hill", "hold", "keep", "mere", "mont", "moor", "port", "reach", "rest", "rock", "stead", "ton", "vale", "view", "watch", "wick", "wood"];
 const KINGDOM_ENDINGS = ["Realm", "Kingdom", "Dominion", "Union", "Crown", "Empire", "Confederacy", "Highlands", "Republic"];
-const ANIMAL_NAMES = ["Acorn", "Ash", "Bandit", "Bean", "Birch", "Bolt", "Boots", "Bramble", "Breeze", "Bruno", "Cedar", "Chip", "Clover", "Copper", "Dapple", "Dash", "Dot", "Echo", "Fern", "Finn", "Flint", "Hazel", "Juniper", "Lucky", "Luna", "Maple", "Milo", "Misty", "Moss", "Nibbles", "Nova", "Olive", "Onyx", "Patches", "Pebble", "Pepper", "Pip", "Raven", "River", "Rusty", "Scout", "Shadow", "Sky", "Snow", "Socks", "Spark", "Spot", "Storm", "Sunny", "Willow"];
+const ANIMAL_NAMES = ["Pickle","Ember","Comet","Noodle","Orbit","Kiwi","Tusk","Pippin","Bolt","Honey","Pebble","Mist","Rocket","Juniper","Ghost","Muffin","Rusty","Ziggy","Clover","Biscuit","Echo","Nova","Chai","Onyx","Tango", "Acorn", "Ash", "Bandit", "Bean", "Birch", "Bolt", "Boots", "Bramble", "Breeze", "Bruno", "Cedar", "Chip", "Clover", "Copper", "Dapple", "Dash", "Dot", "Echo", "Fern", "Finn", "Flint", "Hazel", "Juniper", "Lucky", "Luna", "Maple", "Milo", "Misty", "Moss", "Nibbles", "Nova", "Olive", "Onyx", "Patches", "Pebble", "Pepper", "Pip", "Raven", "River", "Rusty", "Scout", "Shadow", "Sky", "Snow", "Socks", "Spark", "Spot", "Storm", "Sunny", "Willow"];
 const VEHICLE_CALLSIGNS = ["Arrow", "Badger", "Comet", "Falcon", "Hammer", "Lancer", "Mammoth", "Ranger", "Sentinel", "Spear", "Tempest", "Thunder", "Vanguard", "Voyager"];
 const ALLIANCE_PREFIXES = ["Northern", "Southern", "Free", "United", "Golden", "Iron", "Silver", "Coastal", "Highland", "Grand", "Common", "Sovereign"];
 const ALLIANCE_ENDINGS = ["Accord", "Alliance", "Compact", "Coalition", "League", "Pact", "Entente", "Union"];
@@ -206,7 +206,7 @@ function allianceName(world) {
 
 function creatureName(world, type) {
   const species = CREATURE_TYPES[type]?.name || (type === "raider" ? "Starling Raider" : "Creature"), seedOffset = Math.abs(Math.floor(world.seed * 431));
-  return uniqueName(world, (n, attempt) => `${ANIMAL_NAMES[(n * 17 + attempt + seedOffset) % ANIMAL_NAMES.length]} the ${species}`);
+  return uniqueName(world, (n, attempt) => `${ANIMAL_NAMES[(n + attempt + seedOffset) % ANIMAL_NAMES.length]} the ${species}`);
 }
 
 function vehicleName(world, faction, type) {
@@ -555,8 +555,9 @@ function inheritedSurname(world, parentIds = []) {
 
 function personName(world, gender = "Nonbinary", inherited = null) {
   const seedOffset = Math.abs(Math.floor(world.seed * 811));
-  const firstNames = namesForGender(gender);
-  return uniqueName(world, (n, attempt) => `${firstNames[(n * 7 + attempt + seedOffset) % firstNames.length]} ${inherited || LAST[(n * 13 + Math.floor(n / firstNames.length) + attempt + seedOffset * 3) % LAST.length]}`);
+  const recent = new Set(world.people.slice(-10).map(p => p.name?.split(" ")[0]));
+  const firstNames = namesForGender(gender).filter(name => !recent.has(name));
+  return uniqueName(world, (n, attempt) => `${firstNames[Math.floor(hash(n, attempt+51, world.seed) * firstNames.length) % firstNames.length]} ${inherited || LAST[(n * 13 + Math.floor(n / firstNames.length) + attempt + seedOffset * 3) % LAST.length]}`);
 }
 
 function repairGeneratedPersonName(world, person) {
@@ -656,7 +657,7 @@ export function createKingdom(world, type, x, y, settlers = null) {
   const founders = [];
   if (settlers?.length) {
     settlers.forEach((person, index) => {
-      person.factionId = faction.id; person.homeId = city.id; person.x = spot.x + (index % 3) - 1; person.y = spot.y + Math.floor(index / 3); person.role = roles[index] || chooseRole(city, world); person.equipment = equipmentForRole(person.role);
+      person.factionId = faction.id; person.homeId = city.id; person.x = spot.x + (index % 3) - 1; person.y = spot.y + Math.floor(index / 3); person.role = person.jobChoice || roles[index] || chooseRole(city, world); person.equipment = equipmentForRole(person.role);
       person.history.unshift(`Helped found ${faction.name} in year ${world.year}.`); founders.push(person);
       if (index === 0) { person.role = "ruler"; person.traits.push("Founder", "Crowned"); faction.leaderId = person.id; }
     });
@@ -678,13 +679,28 @@ export function createKingdom(world, type, x, y, settlers = null) {
   return faction;
 }
 
-function spawnSettlers(world, type, x, y) {
+export function assignJob(world, person, job) {
+  if (job && (!Object.hasOwn(ROLE_INFO, job) || job === "child" || job === "ruler")) return;
+  person.jobChoice = job;
+  if (person.role === "child" || person.role === "ruler") return;
+  const city = world.cities.find(c => c.id === person.homeId);
+  const next = job || (city ? chooseRole(city, world) : "settler");
+  if (person.role === next) return;
+  person.role = next;
+  person.equipment = equipmentForRole(next);
+  person.history.unshift("Became a " + ROLE_INFO[next].name + " in year " + world.year + ".");
+  person.history.length = Math.min(8, person.history.length);
+}
+
+function spawnSettlers(world, type, x, y, job, count) {
   const spot = findLandNear(world, x, y, 18, FACTION_TYPES[type]?.preference || []); if (!spot) return;
-  for (let i = 0; i < 4; i += 1) {
-    const person = hydratePerson(world, { id: `p${world.nextId++}`, species: type, factionId: null, homeId: null, x: spot.x + (i % 2), y: spot.y + Math.floor(i / 2), role: "settler", ageYears: 18 + Math.floor(Math.random() * 30), history: [`Entered the world as an independent settler in year ${world.year}.`] });
+  for (let i = 0; i < count; i += 1) {
+    const placed = findLandNear(world, spot.x + i % 3, spot.y + Math.floor(i / 3), 2) || spot;
+    const person = hydratePerson(world, { id: `p${world.nextId++}`, species: type, factionId: null, homeId: null, x: placed.x, y: placed.y, role: "settler", ageYears: 18 + Math.floor(Math.random() * 30), history: [`Entered the world as an independent settler in year ${world.year}.`] });
+    if (job) assignJob(world, person, job);
     world.people.push(person);
   }
-  pushEvent(world, `A group of ${FACTION_TYPES[type].name.toLowerCase()} begins searching for a home.`, "birth");
+  pushEvent(world, `${count} new settlers arrive.`, "birth");
 }
 
 function applyScenario(world) {
@@ -723,7 +739,7 @@ function nearestCreature(world, x, y, radius = 3) {
   return world.creatures.map((creature) => ({ creature, d: distance(creature, { x, y }) })).filter((item) => item.d <= radius).sort((a, b) => a.d - b.d)[0]?.creature || null;
 }
 
-export function applyTool(world, tool, x, y, brush = 2) {
+export function applyTool(world, tool, x, y, brush = 2, job = "") {
   if(["undead","wolfcurse","stone","remedy"].includes(tool)){
     for(const p of world.people)if(distance(p,{x,y})<=brush){
       p.curse=tool==="remedy"?null:tool==="wolfcurse"?"wolf":tool;
@@ -736,12 +752,12 @@ export function applyTool(world, tool, x, y, brush = 2) {
     return;
   }
   const factionType = tool === "aetherfolk" ? "aether" : tool;
-  if (FACTION_TYPES[factionType]) { spawnSettlers(world, factionType, x, y); return; }
+  if (FACTION_TYPES[factionType]) { spawnSettlers(world, factionType, x, y, job, clamp(Math.round(brush), 1, 10)); return; }
   if (tool.startsWith("kingdom_")) { createKingdom(world, tool.replace("kingdom_", ""), x, y); return; }
   if (CREATURE_TYPES[tool]) {
     const data = CREATURE_TYPES[tool], spot = data.habitat === "water" ? findWaterNear(world, x, y) : findLandNear(world, x, y, 8); if (!spot) return;
     const spawnCount = clamp(Math.round(brush), 1, 10);
-    for (let i = 0; i < spawnCount; i += 1) { const sx = spot.x + (i % 3), sy = spot.y + Math.floor(i / 3), placed = data.habitat === "water" ? findWaterNear(world, sx, sy, 3) : findLandNear(world, sx, sy, 3); if (placed) { const id = `w${world.nextId++}`; world.creatures.push(hydrateCreature(world, { id, type: tool, name: creatureName(world, tool), x: placed.x, y: placed.y, health: data.health, maxHealth: data.health, age: 0, dx: 0, dy: 0 })); } }
+    for (let i = 0; i < spawnCount; i += 1) { const sx = spot.x + (i % 3), sy = spot.y + Math.floor(i / 3), placed = (data.habitat === "water" ? findWaterNear(world, sx, sy, 3) : findLandNear(world, sx, sy, 3)) || spot; { const id = `w${world.nextId++}`; world.creatures.push(hydrateCreature(world, { id, type: tool, name: creatureName(world, tool), x: placed.x, y: placed.y, health: data.health, maxHealth: data.health, age: 0, dx: 0, dy: 0 })); } }
     pushEvent(world, `${spawnCount} ${data.name}${spawnCount > 1 ? "s" : ""} appear in the world.`, "birth"); return;
   }
   if (tool.startsWith("vehicle_")) {
@@ -880,7 +896,7 @@ function foundFrontierVillage(world, person, tile) {
   const residents = world.people.filter((item) => item.homeId === oldCity.id);
   if (residents.length < 20 || world.cities.some((item) => distance(item, person) < 7)) return;
   const city = { id: `c${world.nextId++}`, factionId: person.factionId, x: person.x, y: person.y, name: placeName(world), food: 16, wood: 8, stone: 4, ore: 0, level: 1, founded: world.year, age: 0, wall: 0 };
-  world.cities.push(city); tile.cityId = city.id; person.homeId = city.id; person.role = "settler"; person.equipment = equipmentForRole("settler");
+  world.cities.push(city); tile.cityId = city.id; person.homeId = city.id; person.role = person.jobChoice || "settler"; person.equipment = equipmentForRole(person.role);
   addBuilding(world, "hall", city.x, city.y, city.factionId, city.id);
   const companions = residents.filter((item) => item !== person && distance(item, person) < 5).slice(0, 3);
   for (const companion of companions) companion.homeId = city.id;
@@ -1142,7 +1158,7 @@ export function simulateWorld(world) {
         if (partner) { if (!parent.loverIds.length && !partner.loverIds.length) { parent.loverIds.push(partner.id); partner.loverIds.push(parent.id); } parent.pregnancy = { partnerId: partner.id, conceivedTick: world.ticks, dueTick: world.ticks + PREGNANCY_TICKS }; parent.history.unshift(`Became pregnant in year ${world.year}.`); parent.emote = "💞"; parent.emoteUntil = world.ticks + 8; }
       }
     }
-    for (const child of residents.filter((p) => p.role === "child" && p.ageYears >= 16)) { child.role = chooseRole(city, world); child.equipment = equipmentForRole(child.role); child.history.unshift(`Became a ${ROLE_INFO[child.role].name} in year ${world.year}.`); }
+    for (const child of residents.filter((p) => p.role === "child" && p.ageYears >= 16)) { child.role = child.jobChoice || chooseRole(city, world); child.equipment = equipmentForRole(child.role); child.history.unshift(`Became a ${ROLE_INFO[child.role].name} in year ${world.year}.`); }
     if (city.level < 5 && residents.length > city.level * 9 && city.wood > 15 * city.level && city.stone > 10 * city.level) { city.wood -= 15 * city.level; city.stone -= 10 * city.level; city.level += 1; city.wall += .2; pushEvent(world, `${city.name} grows into a tier ${city.level} settlement.`, "birth", city.id); }
     const builders = residents.filter((p) => p.role === "builder");
     if (builders.length && city.age % 76 === 0 && city.wood > 10 && city.stone > 5) {
@@ -1397,7 +1413,7 @@ function physics(w,p){
   }
 }
 function retire(p){
-  p.role=p.oldRole||"guard";p.equipment=equipmentForRole(p.role);
+  p.role=p.jobChoice||p.oldRole||"guard";p.equipment=equipmentForRole(p.role);
   p.traits=p.traits.filter(t=>t!=="Crowned");
 }
 export function chooseLeader(w,f,mode=f.regime||"Monarchy"){
@@ -1640,7 +1656,7 @@ function pulse(w){
     const war=enemy&&effectiveLaw(w,"wars",f);
     const army=residents.filter(p=>p.role==="guard"||p.role==="ruler").sort((a,b)=>b.strength+b.experience-a.strength-a.experience);
     if(war&&army.length<Math.floor(residents.length/4)){
-      const recruit=residents.find(p=>p.ageYears>=18&&["scout","settler","woodcutter"].includes(p.role));
+      const recruit=residents.find(p=>!p.jobChoice&&p.ageYears>=18&&["scout","settler","woodcutter"].includes(p.role));
       if(recruit){recruit.role="guard";recruit.equipment=equipmentForRole("guard");army.push(recruit)}
     }
     f.general=army[0]?.id;

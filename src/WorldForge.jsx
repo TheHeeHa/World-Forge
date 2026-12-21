@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as IconSet from "lucide-react";
 import {
   shapeWorld, lensColor, syncRealms, rewind, depth, power, revolt, reunite, chooseLeader, COLS, ROWS, YEAR_TICKS, TERRAIN, ROLE_INFO, FACTION_TYPES, CREATURE_TYPES, VEHICLE_TYPES, TRAIT_OPTIONS, ANIMAL_TRAIT_OPTIONS, EQUIPMENT_CATALOG, TOOLS, TOOL_GROUPS,
-  applyTool, assignVehicle, buildingName, clamp, createWorld, effectiveLaw, entityAt, getEntity, normalizeWorld,
+  assignJob, applyTool, assignVehicle, buildingName, clamp, createWorld, effectiveLaw, entityAt, getEntity, normalizeWorld,
   controlPossessed, declareWar, makePeace, personStatuses, simulateWorld, tileAt, worldStats,
 } from "./engine";
 import { drawWorld } from "./renderer";
@@ -61,6 +61,14 @@ function Meter({ label, value, max = 100, color = "#d8eb86" }) {
 
 function EquipmentPanel({ equipment }) {
   return <div className="equipment-panel">{["tool", "weapon", "armor"].map((slot) => { const item = EQUIPMENT_CATALOG[equipment?.[slot]]; return <div key={slot} className={item ? "equipped" : "empty"}><span>{item?.icon || "—"}</span><div><small>{slot}</small><strong>{item?.name || `No ${slot}`}</strong><em>{item ? item.power ? `Work power +${item.power}` : item.damage ? `Damage ${item.damage}` : `Defense ${item.defense}` : "Empty slot"}</em></div></div>; })}</div>;
+}
+
+function Occupation({value, change, label}) {
+  return <label>{label} <select value={value || ""} onChange={e => change(e.target.value)}>
+    <option value="">Automatic</option>
+    {Object.entries(ROLE_INFO).filter(([id]) => !["child","ruler"].includes(id)).map(([id, role]) =>
+      <option key={id} value={id}>{role.name}</option>)}
+  </select></label>;
 }
 
 function ScopedLaws({ world, entity, onChange }) {
@@ -157,6 +165,7 @@ function Dossier({ world, entityRef, onClose, onChange, onInspect, onFollow, fol
         <StatBar label="Speed" value={entity.speed} color="#80d3aa" editable onChange={(v) => setValue("speed", v)} />
         <StatBar label="Luck" value={entity.luck} color="#e7cb69" editable onChange={(v) => setValue("luck", v)} />
       </div>
+      <div className="chron"><Occupation label={entity.role === "child" ? "Future job at 16" : entity.role === "ruler" ? "Job after ruling" : "Occupation"} value={entity.jobChoice} change={job => {assignJob(world, entity, job); onChange();}} /></div>
       <h3>Personal laws</h3><ScopedLaws world={world} entity={entity} onChange={onChange} />
       <div className="fact-grid"><div><span>Gender</span><strong>{entity.gender}</strong></div><div><span>Experience</span><strong>{Math.floor(entity.experience)}</strong></div><div><span>Kills</span><strong>{entity.kills}</strong></div><div><span>Job</span><strong>{ROLE_INFO[entity.role]?.name}</strong></div><div><span>Expression</span><strong>{entity.expression || "Neutral"}</strong></div><div className="status-cell"><span>Status</span><strong>{statuses.map((status) => <em key={status}>{status}</em>)}</strong></div><div><span>Born</span><strong>Year {Math.max(0, Math.floor(world.year - entity.ageYears))}</strong></div><div><span>Divine state</span><strong>{world.possessedId === entity.id ? "Possessed" : entity.immortal ? "Immortal" : "Mortal"}</strong></div></div>
       <h3>Traits — click to add or remove</h3><div className="trait-controls">{[...TRAIT_OPTIONS, "Immortal", "Regeneration", "Giant"].map((trait) => <button key={trait} className={entity.traits.includes(trait) ? "active" : ""} onClick={() => toggleTrait(trait)}>{entity.traits.includes(trait) ? "✓ " : "+ "}{trait}</button>)}</div>
@@ -227,10 +236,42 @@ function WorldForge() {
     const camera = { x, y, zoom }; cameraRef.current = camera; setCameraUi(camera);
   }, []);
 
-  const draw = useCallback(() => drawWorld(canvasRef.current, worldRef.current, hovered, brush, inspected, cameraRef.current, selectedTool), [hovered, brush, inspected, selectedTool]);
+  const [spawnJob, setSpawnJob] = useState("");
+  const motion = useRef(null);
+  const draw = useCallback(() => drawWorld(canvasRef.current, worldRef.current, hovered, brush, inspected, cameraRef.current, selectedTool, motion.current), [hovered, brush, inspected, selectedTool]);
   useEffect(() => {
     let last = performance.now(), acc = 0;
-    const animate = (now) => { const delta = Math.min(80, now - last); last = now; if (!paused && screen === "game") { acc += delta * speed; while (acc >= 220) { simulateWorld(worldRef.current); acc -= 220; } } const ref = followedRef.current; if (ref) { let target = getEntity(worldRef.current, ref); if (ref.type === "faction") target = worldRef.current.people.find((person) => person.id === target?.leaderId) || worldRef.current.cities.find((city) => city.factionId === ref.id); if (Number.isFinite(target?.x) && Number.isFinite(target?.y)) cameraRef.current = { ...cameraRef.current, x: target.x + .5, y: target.y + .5 }; } draw(); frameRef.current = requestAnimationFrame(animate); };
+    const animate = (now) => { const delta = Math.min(80, now - last); last = now; if (!paused && screen === "game") { acc += delta * speed; while (acc >= 220) { simulateWorld(worldRef.current); acc -= 220; } } 
+      const w = worldRef.current, id = w.possessedId;
+      const actor = id && (w.people.find(p => p.id === id) || w.creatures.find(p => p.id === id));
+      if (actor) {
+        let m = motion.current;
+        if (m?.actor !== actor) {
+          motion.current = m = {actor, x:actor.x, y:actor.y, tx:actor.x, ty:actor.y, start:-Infinity};
+        }
+        const progress = Math.min(1, (now - m.start) / 96);
+        if (progress < 1) {
+          m.x = m.fromX + (m.tx - m.fromX) * progress;
+          m.y = m.fromY + (m.ty - m.fromY) * progress;
+        } else { m.x = m.tx; m.y = m.ty; }
+        const distance = Math.max(Math.abs(actor.x - m.tx), Math.abs(actor.y - m.ty));
+        if (distance) {
+          m.fromX = m.x; m.fromY = m.y;
+          m.tx = actor.x; m.ty = actor.y; m.start = now;
+          if (distance > 1) {
+            m.x = actor.x; m.y = actor.y; m.start = -Infinity;
+          }
+        }
+        m.stride = Math.sin(Math.PI * Math.min(1, (now - m.start) / 96));
+        const camera = cameraRef.current;
+        const ease = distance > 1 ? 1 : 1 - Math.exp(-Math.max(0,delta) / 85);
+        if (distance || now - m.start < 650 || followedRef.current?.id === id) {
+        camera.x += (m.x + .5 - camera.x) * ease;
+        camera.y += (m.y + .5 - camera.y) * ease;
+        if (distance || now - m.start < 500) camera.zoom += Math.max(0, 2.25 - camera.zoom) * ease;
+        }
+      } else motion.current = null;
+      const ref = followedRef.current; if (!actor && ref) { let target = getEntity(worldRef.current, ref); if (ref.type === "faction") target = worldRef.current.people.find((person) => person.id === target?.leaderId) || worldRef.current.cities.find((city) => city.factionId === ref.id); if (Number.isFinite(target?.x) && Number.isFinite(target?.y)) cameraRef.current = { ...cameraRef.current, x: target.x + .5, y: target.y + .5 }; } draw(); frameRef.current = requestAnimationFrame(animate); };
     frameRef.current = requestAnimationFrame(animate); const timer = setInterval(() => { setCameraUi({ ...cameraRef.current }); setRevision((r) => r + 1); }, 420);
     return () => { cancelAnimationFrame(frameRef.current); clearInterval(timer); };
   }, [draw, paused, speed, screen]);
@@ -246,7 +287,7 @@ function WorldForge() {
     const up = (e) => keysRef.current.delete(e.key.toLowerCase());
     addEventListener("keydown", down); addEventListener("keyup", up);
     let possessionRepeat = 0;
-    const timer = setInterval(() => { const keys = keysRef.current; let dx = 0, dy = 0; if (keys.has("a") || keys.has("arrowleft")) dx -= 1; if (keys.has("d") || keys.has("arrowright")) dx += 1; if (keys.has("w") || keys.has("arrowup")) dy -= 1; if (keys.has("s") || keys.has("arrowdown")) dy += 1; if (dx || dy) { if (worldRef.current.possessedId) { possessionRepeat += 1; if (possessionRepeat % 4 === 0) { const person = controlPossessed(worldRef.current, dx, dy); if (person) { moveCamera({ ...cameraRef.current, x: person.x, y: person.y, zoom: Math.max(2.25, cameraRef.current.zoom) }); setRevision((r) => r + 1); } } } else moveCamera({ ...cameraRef.current, x: cameraRef.current.x + dx * .42 / cameraRef.current.zoom, y: cameraRef.current.y + dy * .42 / cameraRef.current.zoom }); } else possessionRepeat = 0; }, 24);
+    const timer = setInterval(() => { const keys = keysRef.current; let dx = 0, dy = 0; if (keys.has("a") || keys.has("arrowleft")) dx -= 1; if (keys.has("d") || keys.has("arrowright")) dx += 1; if (keys.has("w") || keys.has("arrowup")) dy -= 1; if (keys.has("s") || keys.has("arrowdown")) dy += 1; if (dx || dy) { if (worldRef.current.possessedId) { possessionRepeat += 1; if (possessionRepeat % 4 === 1) { const person = controlPossessed(worldRef.current, dx, dy); if (person) setRevision((r) => r + 1); } } else moveCamera({ ...cameraRef.current, x: cameraRef.current.x + dx * .42 / cameraRef.current.zoom, y: cameraRef.current.y + dy * .42 / cameraRef.current.zoom }); } else possessionRepeat = 0; }, 24);
     return () => { removeEventListener("keydown", down); removeEventListener("keyup", up); clearInterval(timer); keysRef.current.clear(); };
   }, [screen, moveCamera]);
 
@@ -264,7 +305,7 @@ function WorldForge() {
     }
     setSelectedTool(tool.id);
   };
-  const act = (event, force = false) => { const pos = point(event); setHovered(pos); if (!pos) return; const key = `${pos.x}:${pos.y}`; if (!force && pointerRef.current.last === key) return; pointerRef.current.last = key; if (selectedTool === "inspect") setInspected(entityAt(worldRef.current, pos.x, pos.y)); else if(selected?.group==="Forge")notify(power(world,selectedTool,pos.x,pos.y,brush,spec)); else { applyTool(worldRef.current, selectedTool, pos.x, pos.y, brush); syncRealms(world);if (selectedTool === "possess") setInspected(null); } setRevision((r) => r + 1); };
+  const act = (event, force = false) => { const pos = point(event); setHovered(pos); if (!pos) return; const key = `${pos.x}:${pos.y}`; if (!force && pointerRef.current.last === key) return; pointerRef.current.last = key; if (selectedTool === "inspect") setInspected(entityAt(worldRef.current, pos.x, pos.y)); else if(selected?.group==="Forge")notify(power(world,selectedTool,pos.x,pos.y,brush,spec)); else { applyTool(worldRef.current, selectedTool, pos.x, pos.y, brush, spawnJob); syncRealms(world);if (selectedTool === "possess") setInspected(null); } setRevision((r) => r + 1); };
   const zoomAt = (factor, clientX = null, clientY = null) => { const rect = canvasRef.current?.getBoundingClientRect(); if (!rect) return; const old = cameraRef.current, nextZoom = clamp(old.zoom * factor, .28, 7), base = Math.min(rect.width / COLS, rect.height / ROWS), px = clientX ?? rect.left + rect.width / 2, py = clientY ?? rect.top + rect.height / 2, worldX = old.x + (px - rect.left - rect.width / 2) / (base * old.zoom), worldY = old.y + (py - rect.top - rect.height / 2) / (base * old.zoom); moveCamera({ zoom: nextZoom, x: worldX - (px - rect.left - rect.width / 2) / (base * nextZoom), y: worldY - (py - rect.top - rect.height / 2) / (base * nextZoom) }); };
   const startWorld = () => {
     const next = createWorld(Math.random() * 999, scenario, mapType);
@@ -320,12 +361,13 @@ function WorldForge() {
         {followed && <div className="wf-following"><span>{icon("Crosshair", 16)}</span><div><strong>Following {getEntity(world, followed)?.name || "kingdom leader"}</strong><small>The camera stays centered as they move.</small></div><button onClick={() => toggleFollow(followed)}>Stop</button></div>}
         {possessed && <div className="wf-possession"><span>{icon("Gamepad2", 17)}</span><div><strong>Controlling {possessed.name}</strong><small>Move with WASD or arrows · Esc to release</small></div><button onClick={() => { worldRef.current.possessedId = null; setRevision((r) => r + 1); }}>Release</button></div>}
         <div className="wf-time"><button onClick={() => setPaused((v) => !v)}>{icon(paused ? "Play" : "Pause", 18)}</button>{[1,2,4,8].map((v) => <button key={v} className={speed === v ? "active" : ""} onClick={() => { setSpeed(v); setPaused(false); }}>{v}×</button>)}<span>{paused ? "Paused" : "Running"}</span></div>
+        {activeGroup==="People" && <div className="forgebar"><Occupation label="New settlers" value={spawnJob} change={setSpawnJob}/><small>Applies to the next group. One founder may become ruler.</small></div>}
         {activeGroup==="Forge"&&<div className="forgebar">
           {selectedTool==="design"&&<BeastEditor spec={spec} setSpec={setSpec}/>}
           <div>{notice||(selected?.group==="Forge"?selected.hint:"Choose a power · Rewind holds five yearly checkpoints")}</div>
           <small>{depth(world)} checkpoints · Gravity {world.gravity??1}× · Change in World Laws</small>
         </div>}
-        <section className="wf-power-dock"><nav>{TOOL_GROUPS.map((group) => <button key={group} className={activeGroup === group ? "active" : ""} onClick={() => {setActiveGroup(group);if(group!==activeGroup)selectPower(TOOLS.find(t=>t.id==="inspect"))}}>{icon(GROUP_ICONS[group], 16)}<span>{group}</span></button>)}</nav><div className="wf-dock-row"><div className="wf-dock-tools">{TOOLS.filter((tool) => tool.group === activeGroup).map((tool) => <button key={tool.id} className={selectedTool === tool.id ? "active" : ""} onClick={() => selectPower(tool)} title={tool.hint}>{icon(tool.icon, 18)}<span>{tool.label}</span></button>)}</div>{selectedTool==="inspect"?<div className="wf-dock-brush">Inspect · 1×1</div>:<label className="wf-dock-brush"><span>{squareBrush ? `Square ${brush}×${brush}` : CREATURE_TYPES[selectedTool] ? `Count ${brush}` : `Target size ${brush}`}</span><input type="range" min="1" max="10" step="1" value={brush} onChange={(e) => setBrush(Number(e.target.value))} /></label>}</div></section>
+        <section className="wf-power-dock"><nav>{TOOL_GROUPS.map((group) => <button key={group} className={activeGroup === group ? "active" : ""} onClick={() => {setActiveGroup(group);if(group!==activeGroup)selectPower(TOOLS.find(t=>t.id==="inspect"))}}>{icon(GROUP_ICONS[group], 16)}<span>{group}</span></button>)}</nav><div className="wf-dock-row"><div className="wf-dock-tools">{TOOLS.filter((tool) => tool.group === activeGroup).map((tool) => <button key={tool.id} className={selectedTool === tool.id ? "active" : ""} onClick={() => selectPower(tool)} title={tool.hint}>{icon(tool.icon, 18)}<span>{tool.label}</span></button>)}</div>{selectedTool==="inspect"?<div className="wf-dock-brush">Inspect · 1×1</div>:<label className="wf-dock-brush"><span>{squareBrush ? `Square ${brush}×${brush}` : activeGroup === "People" || CREATURE_TYPES[selectedTool] ? `Count ${brush}` : `Target size ${brush}`}</span><input type="range" min="1" max="10" step="1" value={brush} onChange={(e) => setBrush(Number(e.target.value))} /></label>}</div></section>
         {inspected && <Dossier world={world} entityRef={inspected} onClose={() => setInspected(null)} onChange={() => setRevision((r) => r + 1)} onInspect={setInspected} onFollow={toggleFollow} followed={followed?.type === inspected.type && followed?.id === inspected.id && followed?.x === inspected.x && followed?.y === inspected.y} />}
       </section>
       <div className="panel-resize-handle" role="separator" aria-label="Resize world information panel" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="440" aria-valuenow={panelWidth} aria-valuetext={`${panelWidth} pixels`} tabIndex="0" onPointerDown={(event) => { if (matchMedia("(max-width:780px)").matches) return; event.preventDefault(); panelResizeRef.current = true; event.currentTarget.setPointerCapture?.(event.pointerId); document.body.classList.add("resizing-info-panel"); }} onPointerMove={(event) => { if (!panelResizeRef.current) return; setPanelWidth(clamp(Math.round((window.innerWidth - event.clientX) / 5) * 5, 220, 440)); }} onPointerUp={() => { panelResizeRef.current = false; document.body.classList.remove("resizing-info-panel"); }} onPointerCancel={() => { panelResizeRef.current = false; document.body.classList.remove("resizing-info-panel"); }} onKeyDown={(event) => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault(); setPanelWidth((width) => event.key === "Home" ? 220 : event.key === "End" ? 440 : clamp(width + (event.key === "ArrowLeft" ? 10 : -10), 220, 440)); }}><span /></div>
