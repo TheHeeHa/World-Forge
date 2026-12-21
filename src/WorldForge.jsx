@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as IconSet from "lucide-react";
 import {
-  syncRealms, rewind, depth, power, revolt, reunite, chooseLeader, COLS, ROWS, YEAR_TICKS, TERRAIN, ROLE_INFO, FACTION_TYPES, CREATURE_TYPES, VEHICLE_TYPES, TRAIT_OPTIONS, ANIMAL_TRAIT_OPTIONS, EQUIPMENT_CATALOG, TOOLS, TOOL_GROUPS,
+  shapeWorld, lensColor, syncRealms, rewind, depth, power, revolt, reunite, chooseLeader, COLS, ROWS, YEAR_TICKS, TERRAIN, ROLE_INFO, FACTION_TYPES, CREATURE_TYPES, VEHICLE_TYPES, TRAIT_OPTIONS, ANIMAL_TRAIT_OPTIONS, EQUIPMENT_CATALOG, TOOLS, TOOL_GROUPS,
   applyTool, assignVehicle, buildingName, clamp, createWorld, effectiveLaw, entityAt, getEntity, normalizeWorld,
   controlPossessed, declareWar, makePeace, personStatuses, simulateWorld, tileAt, worldStats,
 } from "./engine";
@@ -165,7 +165,7 @@ function Dossier({ world, entityRef, onClose, onChange, onInspect, onFollow, fol
       <h3>Inventory</h3><div className="fact-grid compact"><div><span>Food</span><strong>{Math.floor(entity.inventory.food)}</strong></div><div><span>Wood</span><strong>{Math.floor(entity.inventory.wood)}</strong></div><div><span>Stone</span><strong>{Math.floor(entity.inventory.stone)}</strong></div><div><span>Coins</span><strong>{Math.floor(entity.inventory.coin)}</strong></div></div>
       <h3>Family and relationships</h3>
       <div className="relationship-list"><p className="lovers"><span>Lovers</span>{personLinks(entity.loverIds, "None")}</p><p><span>Parents</span>{personLinks(entity.parents, "None recorded")}</p><p><span>Children</span>{personLinks(entity.children, "None")}</p><p><span>Friends</span>{personLinks(entity.friendIds, "None recorded")}</p><p><span>Enemies</span>{personLinks(entity.enemyIds, "None")}</p></div>
-      <h3>Life history</h3><ol className="history-list">{entity.history.slice(0, 8).map((item, i) => <li key={`${item}-${i}`}>{item}</li>)}</ol>
+      <div className="chron">Generation {entity.generation||1} · {entity.line||entity.species}<br/>{entity.intent||"Exploring"} {entity.curse&&" · "+entity.curse}</div><h3>Life history</h3><ol className="history-list">{entity.history.slice(0, 8).map((item, i) => <li key={`${item}-${i}`}>{item}</li>)}</ol>
     </>;
   } else if (entityRef.type === "faction") {
     title = entity.name; eyebrow = `${FACTION_TYPES[entity.type]?.name || "Kingdom"} · Kingdom`;
@@ -199,6 +199,7 @@ function Dossier({ world, entityRef, onClose, onChange, onInspect, onFollow, fol
 }
 
 function WorldForge() {
+  const [geo,setGeo]=useState({custom:false,islands:5,peaks:9,ocean:38,wild:32});
   const bootResume = useMemo(readUpdateResume, []);
   const canvasRef = useRef(null), frameRef = useRef(0), pointerRef = useRef({ down: false, last: "" }), panRef = useRef(null), panelResizeRef = useRef(false), menuAfterSaveRef = useRef(false), keysRef = useRef(new Set()), installPromptRef = useRef(null), followedRef = useRef(null);
   const worldRef = useRef(bootResume?.world || createWorld(28)), cameraRef = useRef(bootResume?.camera || { x: COLS / 2, y: ROWS / 2, zoom: 1.8 });
@@ -267,7 +268,7 @@ function WorldForge() {
   const zoomAt = (factor, clientX = null, clientY = null) => { const rect = canvasRef.current?.getBoundingClientRect(); if (!rect) return; const old = cameraRef.current, nextZoom = clamp(old.zoom * factor, .28, 7), base = Math.min(rect.width / COLS, rect.height / ROWS), px = clientX ?? rect.left + rect.width / 2, py = clientY ?? rect.top + rect.height / 2, worldX = old.x + (px - rect.left - rect.width / 2) / (base * old.zoom), worldY = old.y + (py - rect.top - rect.height / 2) / (base * old.zoom); moveCamera({ zoom: nextZoom, x: worldX - (px - rect.left - rect.width / 2) / (base * nextZoom), y: worldY - (py - rect.top - rect.height / 2) / (base * nextZoom) }); };
   const startWorld = () => {
     const next = createWorld(Math.random() * 999, scenario, mapType);
-    worldRef.current = next; followedRef.current = null; setFollowed(null); moveCamera({ x: COLS / 2, y: ROWS / 2, zoom: 1.8 }); setScreen("game"); setSelectedTool("inspect"); setInspected(null); setPaused(false); setCurrentSlot(null); setKingdomId(null); setRevision((r) => r + 1);
+    shapeWorld(next,geo); worldRef.current = next; followedRef.current = null; setFollowed(null); moveCamera({ x: COLS / 2, y: ROWS / 2, zoom: 1.8 }); setScreen("game"); setSelectedTool("inspect"); setInspected(null); setPaused(false); setCurrentSlot(null); setKingdomId(null); setRevision((r) => r + 1);
   };
   const saveTo = (index) => { const snapshot = JSON.parse(JSON.stringify(worldRef.current)), next = [...slots], summary = worldStats(snapshot); next[index] = { savedAt: Date.now(), title: `World — Year ${snapshot.year}`, year: snapshot.year, scenario: snapshot.scenario, mapType: snapshot.mapType, population: summary.population, kingdoms: summary.kingdoms, world: snapshot }; localStorage.setItem(SAVE_KEY, JSON.stringify(next)); setSlots(next); setCurrentSlot(index); setSaveOpen(false); if (menuAfterSaveRef.current) { menuAfterSaveRef.current = false; setScreen("menu"); } };
   const loadFrom = (index) => { if (!slots[index]?.world) return; const next = normalizeWorld(JSON.parse(JSON.stringify(slots[index].world))); worldRef.current = next; followedRef.current = null; setFollowed(null); setMapType(next.mapType || "pangaea"); moveCamera({ x: COLS / 2, y: ROWS / 2, zoom: 1.8 }); setScreen("game"); setCurrentSlot(index); setInspected(null); setPaused(false); setKingdomId(null); setRevision((r) => r + 1); };
@@ -294,8 +295,12 @@ function WorldForge() {
   if (screen === "menu") return <main className="wf-menu"><div className="wf-grid" /><section className="wf-menu-card">
     <div className="wf-title"><span>{icon("Globe2", 34)}</span><small>PIXEL WORLD SIMULATOR</small><h1>World Forge</h1><p>Create kingdoms, inspect individual people, control world laws, and watch civilizations grow by themselves.</p></div>
     <section className="map-picker"><header><strong>Choose a world map</strong><small>Or begin with a blank ocean</small></header><div className="map-grid">{Object.entries(MAPS).map(([id, item]) => <button key={id} className={mapType === id ? "active" : ""} onClick={() => setMapType(id)}><MapPreview type={id} /><span><strong>{item.name}</strong><small>{item.text}</small></span></button>)}</div></section>
-    <div className="scenario-picker"><label htmlFor="scenario">World mode</label><select id="scenario" value={scenario} onChange={(e) => setScenario(e.target.value)}><option value="balanced">Normal World</option><option value="coming-soon" disabled>More experiments — coming soon</option></select><p>{SCENARIOS.balanced.text}</p></div>
-    <div className="wf-menu-actions"><button className="wf-primary" onClick={startWorld}>{icon("Plus", 18)} Create {MAPS[mapType].name}</button>{latest && <button onClick={() => loadFrom(latest.index)}>{icon("Play", 17)} Continue Slot {latest.index + 1}</button>}<button onClick={refreshGame} disabled={updating}>{icon("RefreshCw", 17)} {updating ? "Updating…" : "Reload Update"}</button><button onClick={requestInstall}>{icon("Download", 17)} {installReady ? "Install World Forge" : "Install Game"}</button></div>
+    <div className="scenario-picker">
+  <details className="chron"><summary>Custom geography {geo.custom?"· On":""}</summary>
+    <label><input type="checkbox" checked={geo.custom} onChange={e=>setGeo({...geo,custom:e.target.checked})}/> Replace preset terrain with islands</label>
+    {Object.entries({islands:"Islands",peaks:"Mountains",ocean:"Ocean coverage",wild:"Fantasy biomes"}).map(([k,v])=><div key={k}>{v} · {geo[k]} <input aria-label={v} type="range" min={k==="islands"?1:0} max={k==="islands"?20:k==="peaks"?55:100} value={geo[k]} onChange={e=>setGeo({...geo,custom:true,[k]:+e.target.value})}/></div>)}
+  </details><label htmlFor="scenario">World mode</label><select id="scenario" value={scenario} onChange={(e) => setScenario(e.target.value)}><option value="balanced">Normal World</option><option value="coming-soon" disabled>More experiments — coming soon</option></select><p>{SCENARIOS.balanced.text}</p></div>
+    <div className="wf-menu-actions"><button className="wf-primary" onClick={startWorld}>{icon("Plus", 18)} Create {geo.custom?"Custom Islands":MAPS[mapType].name}</button>{latest && <button onClick={() => loadFrom(latest.index)}>{icon("Play", 17)} Continue Slot {latest.index + 1}</button>}<button onClick={refreshGame} disabled={updating}>{icon("RefreshCw", 17)} {updating ? "Updating…" : "Reload Update"}</button><button onClick={requestInstall}>{icon("Download", 17)} {installReady ? "Install World Forge" : "Install Game"}</button></div>
     <section className="wf-saves"><header><div><strong>World Saves</strong><small>Stored on this device</small></div><b>{slots.filter(Boolean).length}/{SAVE_COUNT}</b></header>{slots.map((slot, i) => <article key={i} className={slot ? "filled" : ""}><span>{String(i + 1).padStart(2, "0")}</span><div><strong>{slot?.title || "Empty Slot"}</strong><small>{slot ? `${slot.kingdoms} kingdoms · ${slot.population} people · ${MAPS[slot.mapType]?.name || "Classic Map"}` : "Save a world here"}</small></div>{slot && <><button onClick={() => loadFrom(i)}>Load</button><button onClick={() => deleteSlot(i)} aria-label={`Delete slot ${i + 1}`}>{icon("Trash2", 14)}</button></>}</article>)}</section>
     <footer><span>v0.14 · Living Pixel Worlds</span><span>Local · Offline · No account</span></footer>
   </section>{installOpen && <div className="modal-backdrop" onMouseDown={() => setInstallOpen(false)}><section className="modal-card install-card" onMouseDown={(e) => e.stopPropagation()}><span className="modal-icon">{icon("Download", 24)}</span><h2>Install World Forge</h2><p>Open this local game in Chrome or Edge, open the browser menu, and choose “Install World Forge” or “Apps → Install this site as an app.”</p><small>World saves stay on this device. The installed game works offline after its first load.</small><button className="wf-primary" onClick={() => setInstallOpen(false)}>Done</button></section></div>}{updating && <UpdateScreen />}</main>;
@@ -324,7 +329,7 @@ function WorldForge() {
         {inspected && <Dossier world={world} entityRef={inspected} onClose={() => setInspected(null)} onChange={() => setRevision((r) => r + 1)} onInspect={setInspected} onFollow={toggleFollow} followed={followed?.type === inspected.type && followed?.id === inspected.id && followed?.x === inspected.x && followed?.y === inspected.y} />}
       </section>
       <div className="panel-resize-handle" role="separator" aria-label="Resize world information panel" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="440" aria-valuenow={panelWidth} aria-valuetext={`${panelWidth} pixels`} tabIndex="0" onPointerDown={(event) => { if (matchMedia("(max-width:780px)").matches) return; event.preventDefault(); panelResizeRef.current = true; event.currentTarget.setPointerCapture?.(event.pointerId); document.body.classList.add("resizing-info-panel"); }} onPointerMove={(event) => { if (!panelResizeRef.current) return; setPanelWidth(clamp(Math.round((window.innerWidth - event.clientX) / 5) * 5, 220, 440)); }} onPointerUp={() => { panelResizeRef.current = false; document.body.classList.remove("resizing-info-panel"); }} onPointerCancel={() => { panelResizeRef.current = false; document.body.classList.remove("resizing-info-panel"); }} onKeyDown={(event) => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault(); setPanelWidth((width) => event.key === "Home" ? 220 : event.key === "End" ? 440 : clamp(width + (event.key === "ArrowLeft" ? 10 : -10), 220, 440)); }}><span /></div>
-      <aside className="wf-info"><header><strong>World Information</strong><small>Drag edge to resize</small></header><section className="wf-harmony"><div><span>World Stability</span><strong>{stats.harmony}%</strong></div><i><em style={{ width: `${stats.harmony}%` }} /></i></section><div className="wf-stat-grid"><div><span>People</span><b>{stats.population}</b></div><div><span>Cities</span><b>{stats.cities}</b></div><div><span>Buildings</span><b>{stats.buildings}</b></div><div><span>Wildlife</span><b>{stats.wildlife}</b></div><div><span>Vehicles</span><b>{stats.vehicles}</b></div><div><span>Wars</span><b>{stats.wars}</b></div></div><section className="wf-kingdom"><h2>Kingdom Control</h2>{living.length ? <><select value={selectedKingdom?.id} onChange={(e) => setKingdomId(e.target.value)}>{living.map((f) => <option value={f.id} key={f.id}>{f.name}</option>)}</select>{selectedKingdom && <div className="realm-controls"><button className="realm-name" onClick={() => setInspected({ type: "faction", id: selectedKingdom.id })}><i style={{ background: selectedKingdom.color }} /><span><strong>{selectedKingdom.name}</strong><small>King: {world.people.find((p) => p.id === selectedKingdom.leaderId)?.name || "No ruler"} · {FACTION_TYPES[selectedKingdom.type]?.gift}</small></span></button><StatBar label="Intelligence" value={selectedKingdom.intelligence} color="#73c7e3" editable onChange={(v) => updateFaction(selectedKingdom, "intelligence", v)} /><StatBar label="Magic" value={selectedKingdom.magic} color="#b48be0" editable onChange={(v) => updateFaction(selectedKingdom, "magic", v)} /><StatBar label="Technology" value={selectedKingdom.technology} color="#e4ad64" editable onChange={(v) => updateFaction(selectedKingdom, "technology", v)} /><StatBar label="Culture" value={selectedKingdom.culture} color="#7fcf9f" editable onChange={(v) => updateFaction(selectedKingdom, "culture", v)} /></div>}</> : <p className="wf-empty">Spawn people and they will found a kingdom, or place one directly with a Kingdom tool.</p>}</section><details className="chron dead-realms"><summary>Dead Kingdoms · {fallen.length}</summary>
+      <aside className="wf-info"><header><strong>World Information</strong><small>Drag edge to resize</small></header><section className="wf-harmony"><div><span>World Stability</span><strong>{stats.harmony}%</strong></div><i><em style={{ width: `${stats.harmony}%` }} /></i></section><div className="wf-stat-grid"><div><span>People</span><b>{stats.population}</b></div><div><span>Cities</span><b>{stats.cities}</b></div><div><span>Buildings</span><b>{stats.buildings}</b></div><div><span>Wildlife</span><b>{stats.wildlife}</b></div><div><span>Vehicles</span><b>{stats.vehicles}</b></div><div><span>Wars</span><b>{stats.wars}</b></div></div><Atlas world={world} refresh={()=>setRevision(n=>n+1)}/><section className="wf-kingdom"><h2>Kingdom Control</h2>{living.length ? <><select value={selectedKingdom?.id} onChange={(e) => setKingdomId(e.target.value)}>{living.map((f) => <option value={f.id} key={f.id}>{f.name}</option>)}</select>{selectedKingdom && <div className="realm-controls"><button className="realm-name" onClick={() => setInspected({ type: "faction", id: selectedKingdom.id })}><i style={{ background: selectedKingdom.color }} /><span><strong>{selectedKingdom.name}</strong><small>King: {world.people.find((p) => p.id === selectedKingdom.leaderId)?.name || "No ruler"} · {FACTION_TYPES[selectedKingdom.type]?.gift}</small></span></button><StatBar label="Intelligence" value={selectedKingdom.intelligence} color="#73c7e3" editable onChange={(v) => updateFaction(selectedKingdom, "intelligence", v)} /><StatBar label="Magic" value={selectedKingdom.magic} color="#b48be0" editable onChange={(v) => updateFaction(selectedKingdom, "magic", v)} /><StatBar label="Technology" value={selectedKingdom.technology} color="#e4ad64" editable onChange={(v) => updateFaction(selectedKingdom, "technology", v)} /><StatBar label="Culture" value={selectedKingdom.culture} color="#7fcf9f" editable onChange={(v) => updateFaction(selectedKingdom, "culture", v)} /></div>}</> : <p className="wf-empty">Spawn people and they will found a kingdom, or place one directly with a Kingdom tool.</p>}</section><details className="chron dead-realms"><summary>Dead Kingdoms · {fallen.length}</summary>
   {!fallen.length&&<small>No kingdoms have fallen.</small>}
   {fallen.map(f=><div key={f.id}><button onClick={()=>setInspected({type:"faction",id:f.id})}>{f.name} · Year {f.fellAt}</button></div>)}
   {!!fallen.length&&<small>Raise a citizen at a grave with Forge → Raise dead to restore their kingdom.</small>}
@@ -373,7 +378,7 @@ function Council({world:w,f,onChange,onClose}){
     {f.result&&<small>{f.result}</small>}
     <div><button onClick={()=>{setNote(revolt(w,f)?"Civil war began":"Needs wars enabled, three adult followers and open land");onChange()}}>Start rebellion</button>
     {split.map(x=><button key={x.id} onClick={()=>{reunite(w,x.origin===f.id?x:f);onClose();onChange()}}>Reunite with {x.name}</button>)}</div>{note}
-    <h3>Faiths</h3>{Object.entries(faiths).map(([k,n])=><div key={k}>{k} · {n}</div>)}
+    <div>General · {people.find(p=>p.id===f.general)?.name||"None"}</div><h3>Faiths</h3>{Object.entries(faiths).map(([k,n])=><div key={k}>{k} · {n}</div>)}
     <h3>Trade · {Number(f.treasury||0).toFixed(1)} gold</h3>
     {routes.length?routes.map(r=><div key={r.b}>{city(r.a)?.name} → {city(r.b)?.name} · {r.goods.toFixed(1)} food for {r.fee.toFixed(1)} gold</div>):"No trade this year"}
     <small>Buyers choose the cheapest peaceful food supplier. Traders carry their faith across borders.</small>
@@ -388,5 +393,49 @@ function BeastEditor({spec,setSpec}){
     <label>{spec.hp} HP <input type="range" min="10" max="500" value={spec.hp} onChange={e=>update({hp:+e.target.value})}/></label>
     {["Giant","Aggressive","Regeneration","Immortal","Swift"].map(t=><button key={t} aria-pressed={spec.traits.includes(t)} onClick={()=>update({traits:spec.traits.includes(t)?spec.traits.filter(a=>a!==t):[...spec.traits,t]})}>{t}</button>)}
   </div>
+}
+
+
+function Atlas({world:w,refresh}){
+  const [year,seek]=useState(null),[playing,play]=useState(false);
+  const records=w.atlas||[],now=records.at(-1),frame=records.find(f=>f.year===year)||now;
+  const canvas=useRef(null);
+  useEffect(()=>{
+    if(!playing)return;
+    const timer=setInterval(()=>seek(y=>{
+      const book=w.atlas||[];
+      return book.find(f=>f.year>y)?.year??book[0]?.year;
+    }),650);
+    return ()=>clearInterval(timer)
+  },[playing,w]);
+  useEffect(()=>{
+    if(!frame||!canvas.current)return;
+    const ctx=canvas.current.getContext("2d");
+    ctx.fillStyle="#142d39";ctx.fillRect(0,0,COLS,ROWS);
+    ctx.fillStyle="#3b514b";
+    w.tiles.forEach((t,i)=>{if(!["void","water"].includes(t.type))ctx.fillRect(i%COLS,Math.floor(i/COLS),1,1)});
+    for(let j=0;j<frame.land.length;j+=2){
+      const i=frame.land[j];ctx.fillStyle=frame.stats[frame.land[j+1]]?.color||"#777";
+      ctx.fillRect(i%COLS,Math.floor(i/COLS),1,1);
+    }
+  },[frame,w]);
+  const realms=new Map(records.flatMap(a=>a.stats.map(f=>[f.id,f])));
+  const peak=records.reduce((m,a)=>Math.max(m,...a.stats.map(f=>f.n)),1);
+  return <details className="chron atlas"><summary>Atlas · Maps & history</summary>
+    <label>Live overlay <select aria-label="Live overlay" value={w.lens||""} onChange={e=>{w.lens=e.target.value;refresh()}}>
+      <option value="">Kingdoms</option>{Object.entries({religion:"Religion",wealth:"Wealth",military:"Military strength",happiness:"Happiness",disease:"Disease"}).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+    </select></label>
+    {w.lens&&now?.stats.filter(s=>s.n).map(s=><div key={s.id}><span style={{color:lensColor(s,w.lens)}}>● </span>{s.name} · {s[w.lens]}</div>)}
+    {!frame?<p>Let one year pass to record the first census.</p>:<>
+      <h3>Population · peak {peak}</h3>
+      <svg viewBox="0 0 200 78" width="100%" style={{background:"#10171a"}}>{[...realms.values()].map(f=><polyline key={f.id} fill="none" stroke={f.color} strokeWidth="2" points={records.map((a,i)=>[3+i*194/Math.max(1,records.length-1),74-(a.stats.find(q=>q.id===f.id)?.n||0)*70/peak].join(",")).join(" ")}/>)}<path stroke="#fff9" d={"M"+(3+records.indexOf(frame)*194/Math.max(1,records.length-1))+" 0v78"}/></svg>
+      <h3>Territory · Y{frame.year}</h3>
+      <canvas style={{width:"100%",imageRendering:"pixelated"}} ref={canvas} width={COLS} height={ROWS}/>
+      <button onClick={()=>play(!playing)}>{playing?"Pause":"Replay"}</button><button onClick={()=>{play(false);seek(null)}}>Latest</button>
+      <input aria-label="Historical year" style={{width:"100%"}} type="range" value={frame.year} min={records[0].year} max={now.year} onChange={e=>{play(false);seek(+e.target.value)}}/>
+      {frame.stats.map(f=><div key={f.id}><span style={{color:f.color}}>●</span> {f.name} · {f.n}</div>)}
+      {frame.events.map((s,i)=><small key={i}>{s}</small>)}
+    </>}
+  </details>
 }
 

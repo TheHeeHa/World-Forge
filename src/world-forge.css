@@ -214,3 +214,5 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:2px soli
 .beast input[type=color]{width:36px;height:30px;padding:2px}
 .beast input[type=range]{width:92px;vertical-align:middle}
 
+
+.atlas{flex:none;margin:8px;max-height:58vh;overflow:auto}.atlas canvas{position:static!important;height:auto!important;aspect-ratio:4/3}.scenario-picker .chron{grid-column:1/-1;margin:0}.scenario-picker .chron input[type=range]{width:42%;vertical-align:middle;accent-color:#79e7b8}.scenario-picker .chron label{font:12px system-ui;color:#c8dada}

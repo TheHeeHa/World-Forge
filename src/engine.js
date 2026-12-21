@@ -4,6 +4,7 @@ export const YEAR_TICKS = 16;
 export const PREGNANCY_TICKS = 12;
 
 export const TERRAIN = {
+  ...Object.fromEntries([["volcanic","Volcanic","#5c383c","#e36635"],["mushroom","Mushroom","#9a536c","#eeac9b"],["crystal","Crystal","#537fab","#91eeff"],["jungle","Jungle","#14503d","#289252"],["swamp","Swamp","#435440","#838145"],["corrupt","Corruption","#462965","#994aca"]].map(([id,name,color,alt])=>[id,{name,color,alt,fertility:.55}])),
   void: { name: "Void", color: "#05070d", alt: "#080b15", fertility: 0 },
   water: { name: "Water", color: "#245267", alt: "#2d6575", fertility: 0.05 },
   meadow: { name: "Grass", color: "#6f984f", alt: "#82aa5c", fertility: 0.78 },
@@ -42,6 +43,8 @@ export const FACTION_TYPES = {
 
 export const TOOL_GROUPS = ["Observe", "Forge", "Land", "People", "Kingdoms", "Animals", "Build", "Bestow", "Wonders", "Calamities"];
 export const TOOLS = [
+  ...["dragon","titan","serpent","elemental"].map((id,i)=>({id,group:"Animals",label:["Dragon","Giant","Serpent","Elemental"][i],icon:"Flame",hint:"Place a legendary beast"})),
+  ...["undead","wolfcurse","stone","remedy"].map((id,i)=>({id,group:"Calamities",label:["Undead","Werewolf","Petrify","Cure"][i],icon:i===3?"Heart":"Moon",hint:"Affects citizens inside the radius"})),
   ...[
     ["jumpTo","Teleport to","Possess a teleporter, then click any destination","Zap"],
     ["flyTo","Fly to","Possess a flyer, then click any destination","Feather"],
@@ -114,6 +117,10 @@ export const TOOLS = [
 ];
 
 export const CREATURE_TYPES = {
+  dragon:{name:"Sun dragon",habitat:"air",predator:true,health:360,count:1},
+  titan:{name:"Ancient giant",habitat:"land",predator:true,health:440,count:1},
+  serpent:{name:"Sea serpent",habitat:"water",predator:true,health:310,count:1},
+  elemental:{name:"Storm spirit",habitat:"air",predator:true,health:250,count:1},
   moth: { name: "Butterfly", health: 20, count: 8, habitat: "air" }, boar: { name: "Wild Boar", health: 75, count: 3, habitat: "land" },
   rabbit: { name: "Rabbit", health: 24, count: 6, habitat: "land" }, deer: { name: "Deer", health: 58, count: 4, habitat: "land" },
   sheep: { name: "Sheep", health: 45, count: 5, habitat: "land" }, chicken: { name: "Chicken", health: 18, count: 7, habitat: "land" },
@@ -623,7 +630,7 @@ function addBuilding(world, type, x, y, factionId = null, cityId = null) {
   const tile = tileAt(world, x, y);
   if (!tile || tile.type === "water" || tile.type === "void" || world.buildings.some((b) => b.x === x && b.y === y)) return null;
   const building = { id: `b${world.nextId++}`, type, name: uniqueBuildingName(world, type, cityId), x, y, factionId, cityId, level: 1, health: type === "factory" ? 180 : 100, builtYear: world.year, workers: [], production: 0, productionProgress: 0 };
-  world.buildings.push(building);
+  building.began=world.ticks;world.buildings.push(building);
   return building;
 }
 
@@ -717,6 +724,13 @@ function nearestCreature(world, x, y, radius = 3) {
 }
 
 export function applyTool(world, tool, x, y, brush = 2) {
+  if(["undead","wolfcurse","stone","remedy"].includes(tool)){
+    for(const p of world.people)if(distance(p,{x,y})<=brush){
+      p.curse=tool==="remedy"?null:tool==="wolfcurse"?"wolf":tool;
+      if(!p.curse)p.sick=false;
+      spark(world,p,p.curse?"☾":"✦",p.curse?"#ed95ff":"#87ffbf");
+    }return;
+  }
   if (TERRAIN[tool]) {
     paintSquare(world, x, y, brush, (tile) => { if (tile.type === "void") return; tile.type = tool; tile.fire = 0; tile.frost = 0; tile.plague = 0; tile.fertility = TERRAIN[tool].fertility; tile.moisture = tool === "water" ? 1 : .5; });
     return;
@@ -897,7 +911,7 @@ function movePerson(world, person) {
   }
   if (world.possessedId === person.id) return;
   const current = tileAt(world, person.x, person.y);
-  if (isClaimableFrontier(world, person.x, person.y, person.factionId)) { person.claimTileKey = `${person.x}:${person.y}`; return; }
+  if (!person.order && isClaimableFrontier(world, person.x, person.y, person.factionId)) { person.claimTileKey = `${person.x}:${person.y}`; return; }
   const city = world.cities.find((c) => c.id === person.homeId);
   const role = ROLE_INFO[person.role];
   let target = city || person;
@@ -921,6 +935,7 @@ function movePerson(world, person) {
     const foreign = world.cities.find((c) => c.factionId !== person.factionId);
     if (foreign) target = foreign;
   }
+  target=motive(world,person,target);
   if((person.canTeleport||person.canFly)&&distance(person,target)>0&&travel(world,person,target,person.canTeleport))return;
   const interval=Math.max(2,7-Math.floor(person.speed/25));
   if(person.ageTick%Math.ceil(interval*(world.gravity??1))!==0)return;
@@ -933,12 +948,12 @@ function movePerson(world, person) {
     const landing = tileAt(world, person.x + dx * 2, person.y + dy * 2);
     if (landing && !landing.barrier && landing.type !== "water" && landing.fire < .4) { person.x += dx * 2; person.y += dy * 2; return; }
   }
-  if (next && (!next.barrier || person.canFly) && (next.type !== "water" || person.canFly) && next.fire < .4) { person.x += dx; person.y += dy; }
+  if (next && (!next.barrier || person.canFly) && (next.type !== "water" || next.road || person.canFly) && next.fire < .4) { person.x += dx; person.y += dy; }
 }
 
 export function controlPossessed(world, dx, dy) {
   const entity = world.people.find((item) => item.id === world.possessedId) || world.creatures.find((item) => item.id === world.possessedId); if (!entity) { world.possessedId = null; return null; }
-  if(stopped(world,entity))return entity;
+  if(stopped(world,entity)||entity.curse==="stone")return entity;
   delete entity.destination;dx = Math.sign(dx); dy = Math.sign(dy); if (!dx && !dy) return entity;
   const creatureData = entity.kind === "creature" ? (CREATURE_TYPES[entity.type] || { habitat: entity.type === "raider" ? "air" : "land" }) : null;
   const flies = entity.canFly || creatureData?.habitat === "air", swims = creatureData?.habitat === "water";
@@ -948,7 +963,7 @@ export function controlPossessed(world, dx, dy) {
     const landing = tileAt(world, entity.x + dx * 2, entity.y + dy * 2);
     if (landing && !landing.barrier && (flies || swims ? swims ? landing.type === "water" : true : landing.type !== "water") && landing.fire < .4) { entity.x += dx * 2; entity.y += dy * 2; entity.moving = true; entity.animTick += 1; return entity; }
   }
-  const habitatOkay = flies || (swims ? next.type === "water" : next.type !== "water");
+  const habitatOkay = flies || next.road || (swims ? next.type === "water" : next.type !== "water");
   if ((!next.barrier || flies) && habitatOkay && (flies||next.fire < .4)) { entity.x += dx; entity.y += dy; entity.moving = true; entity.animTick += 1; }
   return entity;
 }
@@ -1023,6 +1038,7 @@ export function simulateWorld(world) {
     stack.push(JSON.stringify(world));if(stack.length>5)stack.shift();frames.set(world,stack);
   }
   world.ticks += 1;
+  pulse(world);
   world.fields=world.fields?.filter(z=>!z.until||z.until>=world.ticks);
   const gravity=world.gravity??1;
   const step=gravity<1?2:gravity>1&&world.ticks%2?0:1;
@@ -1049,7 +1065,7 @@ export function simulateWorld(world) {
   }
 
   for (const person of world.people) {
-    if(frozen.has(person))continue; physics(world,person);if(person.health<=0&&!person.immortal)continue;
+    if(frozen.has(person)||person.curse==="stone")continue; physics(world,person);if(person.health<=0&&!person.immortal)continue;
     person.loverIds ||= []; person.lawOverrides ||= {};
     person.gender ||= genderFor(world, person.id);
     if (person.emoteUntil <= world.ticks) person.emote = null;
@@ -1079,7 +1095,7 @@ export function simulateWorld(world) {
     const enemy = world.people.find((other) => other !== person && other.factionId !== person.factionId && distance(other, person) < 1.3);
     if (enemy && !frozen.has(enemy) && effectiveLaw(world, "wars", person)) {
       const relation = world.factions.find((f) => f.id === person.factionId)?.relations[enemy.factionId] ?? 0;
-      if (relation < -35 && ["guard", "ruler"].includes(person.role)) { const weapon = EQUIPMENT_CATALOG[person.equipment?.weapon], armor = EQUIPMENT_CATALOG[enemy.equipment?.armor]; const damage = Math.max(1, 1.5 + person.strength * .045 + person.magic * .02 + (weapon?.damage || 0) * .18 - enemy.strength * .01 - (armor?.defense || 0) * .07); bond(world,person,enemy,true); enemy.health -= damage * (person.grudges?.[enemy.id]?.year < world.year ? 1.2 : 1); person.emote = "⚔️"; person.emoteUntil = world.ticks + 3; if (enemy.health <= 0) { enemy.deathCause = `combat with ${person.name}`; person.kills += 1; person.experience += 12; person.history.unshift(`Defeated ${enemy.name} in year ${world.year}.`); } }
+      if (relation < -35 && ["guard", "ruler"].includes(person.role)) { const weapon = EQUIPMENT_CATALOG[person.equipment?.weapon], armor = EQUIPMENT_CATALOG[enemy.equipment?.armor]; const damage = Math.max(1, 1.5 + person.strength * .045 + person.magic * .02 + (weapon?.damage || 0) * .18 - enemy.strength * .01 - (armor?.defense || 0) * .07); bond(world,person,enemy,true); spark(world,enemy,"−"+Math.ceil(damage),"#ffa775"); enemy.health -= damage * (person.grudges?.[enemy.id]?.year < world.year ? 1.2 : 1); person.emote = "⚔️"; person.emoteUntil = world.ticks + 3; if (enemy.health <= 0) { enemy.deathCause = `combat with ${person.name}`; enemy.slayer=person.id; person.kills += 1; person.experience += 12; person.history.unshift(`Defeated ${enemy.name} in year ${world.year}.`); } }
     }
   }
 
@@ -1088,14 +1104,15 @@ export function simulateWorld(world) {
   for (const person of dead) { bury(world,person); world.effects.push({ id: `fx${world.nextId++}`, type: "death", x: person.x, y: person.y, voidDeath: Boolean(person.voidDeath), until: world.ticks + 9 }); const cause = person.deathCause || (person.voidDeath ? "the void" : "their injuries"); pushEvent(world, `${person.name}, ${ROLE_INFO[person.role]?.name || person.role}, died from ${cause}.`, "danger", person.id); }
   world.people = world.people.filter((p) => p.health > 0);
   if (dead.length) { const deadIds = new Set(dead.map((person) => person.id)); for (const person of world.people) person.loverIds = person.loverIds.filter((id) => !deadIds.has(id)); }
-  for(const f of world.factions) if(!world.people.some(p=>p.id===f.leaderId)) chooseLeader(world,f);
+  for(const f of world.factions) if(!world.people.some(p=>p.id===f.leaderId&&p.factionId===f.id)) chooseLeader(world,f);
 
   for (const city of world.cities) {
     if(frozen.has(city)||world.factions.some(f=>f.id===city.factionId&&f.fallen))continue; city.age += 1;
     const residents = world.people.filter((p) => p.homeId === city.id && !frozen.has(p));
     for (const building of world.buildings.filter((b) => b.cityId === city.id)) {
       if(frozen.has(building))continue;
-      if (building.type === "farm") city.food += .045 * building.level;
+      if(building.type==="market")world.factions.find(f=>f.id===city.factionId).treasury+=.04*building.level;
+      if (building.type === "farm") city.food += [.055,.08,.045,.008][world.season] * building.level;
       if (building.type === "mine") { city.stone += .025 * building.level; city.ore += .008 * building.level; }
       if (building.type === "academy") { const faction = world.factions.find((f) => f.id === city.factionId); if(effectiveLaw(world,"technologicalProgression",faction)) faction.technology += .012 * building.level; faction.intelligence += .006; }
       if (building.type === "shrine") world.factions.find((f) => f.id === city.factionId).magic += .012 * building.level;
@@ -1114,7 +1131,7 @@ export function simulateWorld(world) {
     const cityFaction = world.factions.find((f) => f.id === city.factionId);
     for (const parent of residents.filter((person) => person.pregnancy && person.pregnancy.dueTick <= world.ticks && effectiveLaw(world, "births", person))) {
       const partner = world.people.find((person) => person.id === parent.pregnancy.partnerId), parentIds = [parent.id, partner?.id].filter(Boolean), faction = world.factions.find((item) => item.id === city.factionId);
-      const child = addPerson(world, faction, city, "child", 0, parentIds); parent.children.push(child.id); if (partner) partner.children.push(child.id);
+      const child = addPerson(world, faction, city, "child", 0, parentIds); inherit(world,child,parent,partner);parent.children.push(child.id); if (partner) partner.children.push(child.id);
       child.history = [`Born in ${city.name} in year ${world.year}.`]; parent.history.unshift(`Gave birth to ${child.name} in year ${world.year}.`); if (partner) partner.history.unshift(`Welcomed ${child.name} in year ${world.year}.`);
       parent.pregnancy = null; parent.recentBirthUntil = world.ticks + 10; parent.emote = "👶"; parent.emoteUntil = world.ticks + 12; city.food = Math.max(0, city.food - 6); pushEvent(world, `${child.name} is born in ${city.name}.`, "birth", child.id);
     }
@@ -1146,6 +1163,7 @@ export function simulateWorld(world) {
     }
   }
 
+  for(const b of world.buildings)if(b.health<=0)spark(world,b,"✹","#ff8747");
   world.buildings = world.buildings.filter((b) => b.health > 0);
   for (const creature of world.creatures) {
     if(frozen.has(creature))continue; physics(world,creature);if(creature.health<=0&&!creature.immortal)continue;
@@ -1153,13 +1171,13 @@ export function simulateWorld(world) {
     const data = CREATURE_TYPES[creature.type] || { habitat: creature.type === "raider" ? "air" : "land", predator: creature.type === "raider" };
     for(let i=0;i<step && creature.health>0 && world.possessedId!==creature.id;i++){
       const pace = creature.traits?.includes("Swift") || creature.traits?.includes("Fast") ? 2 : creature.type === "rabbit" ? 3 : 5;
-      if (creature.age % pace === 0) { creature.dx = Math.floor(Math.random() * 3) - 1; creature.dy = Math.floor(Math.random() * 3) - 1; }
+      if (creature.age % pace === 0 && (world.ticks%4!==0||!data.predator)) { creature.dx = Math.floor(Math.random() * 3) - 1; creature.dy = Math.floor(Math.random() * 3) - 1; }
       const next = tileAt(world, creature.x + creature.dx, creature.y + creature.dy), flies = data.habitat === "air", swims = data.habitat === "water";
       if (!next || next.type === "void") { creature.x += creature.dx; creature.y += creature.dy; creature.health = 0; creature.voidDeath = true; creature.deathCause = "the void"; }
       else if ((!next.barrier || flies) && (swims ? next.type === "water" : flies || next.type !== "water") && next.fire < .2) { creature.x += creature.dx; creature.y += creature.dy; }
     }
     if (creature.type === "moth") { const tile = tileAt(world, creature.x, creature.y); if (tile) tile.fertility = Math.min(1, tile.fertility + .002); }
-    if ((data.predator || creature.traits?.includes("Aggressive")) && creature.age % 4 === 0) { const prey = world.people.map((person) => ({ person, d: distance(person, creature) })).filter((item) => item.d < 1.5).sort((a, b) => a.d - b.d)[0]?.person; if (prey) { prey.health -= (creature.type === "bear" ? 9 : creature.type === "wolf" ? 5 : 4) + (creature.traits?.includes("Strong") ? 3 : 0); prey.expression = "shocked"; if (prey.health <= 0) prey.deathCause = `an attack by ${creature.name}`; creature.emote = "💢"; creature.emoteUntil = world.ticks + 4; } }
+    if ((data.predator || creature.traits?.includes("Aggressive")) && creature.age % 4 === 0) { const prey = world.people.map((person) => ({ person, d: distance(person, creature) })).filter((item) => item.d < 1.5).sort((a, b) => a.d - b.d)[0]?.person; if (prey) { const bite=(creature.type === "bear" ? 9 : creature.type === "wolf" ? 5 : 4) + (creature.traits?.includes("Strong") ? 3 : 0); hurt(world,prey,bite,creature.name); prey.expression = "shocked"; if (prey.health <= 0) prey.deathCause = `an attack by ${creature.name}`; creature.emote = "💢"; creature.emoteUntil = world.ticks + 4; } }
     if (creature.regeneration) creature.health = Math.min(creature.maxHealth, creature.health + 1.2);
     if (creature.immortal && creature.health <= 0 && !creature.voidDeath) { creature.health = Math.max(1, creature.maxHealth * .25); creature.deathCause = null; }
   }
@@ -1180,7 +1198,7 @@ export function simulateWorld(world) {
     const cooldown = vehicle.type === "carrier" ? 7 : vehicle.type === "warship" ? 5 : 4;
     if (faction && effectiveLaw(world, "wars", faction) && vehicle.age % cooldown === 0) {
       const targets = [...world.vehicles.filter((item) => item !== vehicle && isEnemy(item.factionId)), ...world.people.filter((item) => isEnemy(item.factionId)), ...world.buildings.filter((item) => isEnemy(item.factionId))].filter((item) => distance(item, vehicle) <= data.range).sort((a, b) => distance(a, vehicle) - distance(b, vehicle));
-      const target = targets[0]; if (target) { target.health -= data.damage; if (target.kind === "person") { target.expression = "shocked"; if (target.health <= 0) target.deathCause = `an attack by ${vehicle.name}`; } world.effects.push({ id: `fx${world.nextId++}`, type: vehicle.type === "carrier" ? "airstrike" : "shell", x: target.x, y: target.y, fromX: vehicle.x, fromY: vehicle.y, until: world.ticks + 5 }); }
+      const target = targets[0]; if (target) { hurt(world,target,data.damage,vehicle.name); if (target.kind === "person") { target.expression = "shocked"; if (target.health <= 0) target.deathCause = `an attack by ${vehicle.name}`; } world.effects.push({ id: `fx${world.nextId++}`, type: vehicle.type === "carrier" ? "airstrike" : "shell", x: target.x, y: target.y, fromX: vehicle.x, fromY: vehicle.y, until: world.ticks + 5 }); }
     }
   }
   for (const vehicle of world.vehicles.filter((item) => item.health <= 0)) world.effects.push({ id: `fx${world.nextId++}`, type: "death", x: vehicle.x, y: vehicle.y, voidDeath: Boolean(vehicle.voidDeath), until: world.ticks + 9 });
@@ -1218,7 +1236,7 @@ export function simulateWorld(world) {
   }
   for(const [p,state] of frozen)Object.assign(p,state);
   syncRealms(world);
-  if(world.ticks%YEAR_TICKS===0)seasonOfTrade(world);
+  if(world.ticks%YEAR_TICKS===0){seasonOfTrade(world);yearBook(world)}
 }
 
 export function worldStats(world) {
@@ -1282,6 +1300,10 @@ function bury(w,p) {
     for(const q of w.people) if(q.friendIds.includes(p.id)||q.parents.includes(p.id)||q.children.includes(p.id)){
       remember(w,q,"Lost "+p.name+" to "+(p.deathCause||"unknown causes"));
       q.mood=Math.max(0,q.mood-5);
+      if(p.slayer&&q.id!==p.slayer){
+        const killer=w.people.find(a=>a.id===p.slayer);
+        if(killer){q.vendetta=killer.id;bond(w,q,killer,true);remember(w,q,"Swore to avenge "+p.name)}
+      }
     }
   }
   graves.unshift({...p,died:w.year});
@@ -1513,3 +1535,216 @@ export function syncRealms(w){
     }
   }
 }
+
+const habitats=["volcanic","mushroom","crystal","jungle","swamp","corrupt"];
+const legends=["dragon","titan","serpent","elemental"];
+function morph(t,type){t.type=type;t.fertility=TERRAIN[type].fertility;t.moisture=type==="water"?1:.5}
+export function shapeWorld(w,opt){
+  if(!opt.custom)return;
+  const {width,height,x:left,y:top}=w.bounds;
+  const cols=Math.ceil(Math.sqrt(opt.islands*width/height)),rows=Math.ceil(opt.islands/cols);
+  const cw=width/cols,ch=height/rows;
+  const centers=Array.from({length:opt.islands},(_,i)=>[left+cw*(i%cols+.5),top+ch*(Math.floor(i/cols)+.5)]);
+  for(let y=top;y<top+height;y++)for(let x=left;x<left+width;x++){
+    const t=tileAt(w,x,y),h=hash(x,y,w.seed),zone=hash(x>>3,y>>3,w.seed);
+    const land=centers.some(([a,b])=>Math.hypot((x-a)/cw,(y-b)/ch)<.49-opt.ocean*.003+h*.045);
+    morph(t,!land?"water":h<opt.peaks/100?"ridge":zone<opt.wild/100?habitats[Math.floor(hash(x>>3,y>>3,w.seed+7)*6)]:h>.7?"forest":"meadow");
+  }
+}
+function spark(w,p,label,color){
+  (w.sparks??=[]).push({x:p.x,y:p.y,label,color,start:w.ticks});
+}
+function hurt(w,p,n,cause){
+  if(stopped(w,p))return;
+  p.health-=n;if(p.health<=0)p.deathCause=cause;
+  spark(w,p,"−"+Math.ceil(n),"#ff987d");
+}
+function inherit(w,c,a,b){
+  c.generation=1+Math.max(a.generation||1,b?.generation||1);
+  c.line=a.line||a.species;
+  for(const k of ["intelligence","magic","strength","speed","luck"])
+    c[k]=Math.round((a[k]+(b||a)[k]+c[k])/3);
+  c.isGiant=(a.isGiant||b?.isGiant)&&Math.random()<.5;
+  if(c.isGiant)c.traits.push("Giant");
+  c.hue=(Math.random()<.5?a:b)?.hue||a.hue||Math.floor(Math.random()*360);
+  const isolated=!w.cities.some(q=>q.id!==c.homeId&&distance(c,q)<24);
+  if(Math.random()<.12||(isolated&&c.generation%3===0)){
+    const k=["magic","strength","speed"][Math.floor(Math.random()*3)];
+    c[k]+=18;c.hue=(c.hue+90)%360;c.traits.push("Mutant");
+    c.line=(tileAt(w,c.x,c.y)?.type||"wild")+" "+k+"kin";
+    pushEvent(w,c.name+" founded the "+c.line+" lineage.","wonder");
+  }
+}
+function motive(w,p,target){
+  const danger=w.creatures.find(c=>CREATURE_TYPES[c.type]?.predator&&distance(c,p)<5)||
+    w.people.find(q=>distance(p,q)<5&&p.enemyIds.includes(q.id));
+  if(p.role==="guard"||p.role==="ruler"){
+    const foe=w.people.find(q=>p.enemyIds.includes(q.id)&&distance(p,q)<7);
+    return danger||foe||p.order||target;
+  }
+  if(danger||tileAt(w,p.x,p.y)?.fire>.15){
+    p.intent="Fleeing danger";
+    return {x:p.x+4*(Math.sign(p.x-danger?.x)||1),y:p.y+4*(Math.sign(p.y-danger?.y)||1)};
+  }
+  return p.order||target;
+}
+function pulse(w){
+  w.sparks=(w.sparks||[]).filter(s=>w.ticks-s.start<6);
+  if(w.ticks%4)return;
+  const living=w.people.filter(p=>!stopped(w,p)&&p.health>0&&p.curse!=="stone");
+  for(const p of living){
+    if(p.curse==="stone")continue;
+    const wolf=p.curse==="wolf"&&w.season===3;
+    if(wolf||p.curse==="undead"){
+      const victim=living.find(q=>q!==p&&!q.curse&&distance(q,p)<2);
+      if(victim){hurt(w,victim,wolf?9:4,p.curse);if(Math.random()<.22)victim.curse=p.curse}
+    }
+    if(p.role==="healer"){
+      const q=living.find(q=>q.curse&&distance(q,p)<3);
+      if(q&&Math.random()<.18){delete q.curse;spark(w,q,"✦","#70ffd3")}
+    }
+    if(["guard","ruler"].includes(p.role)){
+      const foe=w.creatures.find(c=>distance(c,p)<2.5&&CREATURE_TYPES[c.type]?.predator);
+      if(foe)hurt(w,foe,5+p.strength/6,p.name);
+    }
+  }
+  for(const c of [...w.creatures]){
+    if(stopped(w,c)||c.health<=0)continue;
+    const legendary=legends.includes(c.type);
+    const t=tileAt(w,c.x,c.y);
+    if(t&&habitats.includes(t.type)&&!c.adaptation){
+      c.adaptation=t.type;c.tint=TERRAIN[t.type].alt;c.traits.push(TERRAIN[t.type].name+" touched");
+      if(["volcanic","corrupt"].includes(t.type))c.traits.push("Aggressive");
+      else if(t.type==="crystal")c.regeneration=true;else c.maxHealth+=20;
+    }
+    if(w.possessedId===c.id)continue;
+    if(CREATURE_TYPES[c.type]?.predator){
+      c.den??={x:c.x,y:c.y};
+      const prey=w.creatures.find(q=>q!==c&&!CREATURE_TYPES[q.type]?.predator&&distance(q,c)<6);
+      const goal=legendary&&distance(c,c.den)>16?c.den:prey||(legendary&&w.cities.find(q=>distance(c,q)<14));
+      if(goal){c.dx=Math.sign(goal.x-c.x);c.dy=Math.sign(goal.y-c.y)}
+      if(prey&&distance(prey,c)<2)hurt(w,prey,10,c.name);
+      if(legendary){
+        const b=w.buildings.find(b=>distance(c,b)<4);
+        if(b)hurt(w,b,15,c.name);
+      }
+    }else if(w.season===3)c.dy=Math.sign(72-c.y);
+    if(w.ticks%16===0&&w.creatures.length<220&&Math.random()<(legendary?.04:.1)&&w.creatures.some(q=>q!==c&&q.type===c.type&&distance(c,q)<7)){
+      w.creatures.push(hydrateCreature(w,{id:"w"+w.nextId++,type:c.type,x:c.x,y:c.y,age:0,traits:c.traits.slice()}));
+    }
+  }
+  for(const f of w.factions.filter(f=>!f.fallen)){
+    const residents=living.filter(p=>p.factionId===f.id),home=w.cities.find(c=>c.factionId===f.id);
+    if(!home)continue;
+    const enemy=w.cities.filter(c=>f.relations[c.factionId]<-35&&!stopped(w,c)).sort((a,b)=>distance(home,a)-distance(home,b))[0];
+    const war=enemy&&effectiveLaw(w,"wars",f);
+    const army=residents.filter(p=>p.role==="guard"||p.role==="ruler").sort((a,b)=>b.strength+b.experience-a.strength-a.experience);
+    if(war&&army.length<Math.floor(residents.length/4)){
+      const recruit=residents.find(p=>p.ageYears>=18&&["scout","settler","woodcutter"].includes(p.role));
+      if(recruit){recruit.role="guard";recruit.equipment=equipmentForRole("guard");army.push(recruit)}
+    }
+    f.general=army[0]?.id;
+    let siege=0;
+    for(const p of residents){
+      delete p.order;
+      const n=army.indexOf(p);
+      const rival=p.vendetta&&living.find(q=>q.id===p.vendetta&&p.enemyIds.includes(q.id));
+      if(rival&&p.ageYears>=18&&effectiveLaw(w,"wars",p)){
+        p.intent="Avenging kin";p.order={x:rival.x,y:rival.y};
+        if(distance(p,rival)<2)hurt(w,rival,5,p.name);
+        continue;
+      }
+      if(n>=0){
+        const defend=!war||(n===army.length-1&&n>1);
+        const goal=defend?home:enemy;
+        p.order={x:goal.x+n%3-1,y:goal.y+Math.floor(n/3)%3};
+        p.intent=(n===0?"General · ":"")+(defend?"Defending ":"Sieging ")+goal.name;
+        p.embarked=false;
+        if(!defend){
+          if(distance(p,goal)<4)siege++;
+          const ship=w.vehicles.find(v=>v.factionId===f.id&&["boat","carrier","warship"].includes(v.type));
+          if(ship&&distance(ship,p)<4&&tileAt(w,p.x,p.y)?.type!=="water")p.transport=true;
+          if(p.transport&&distance(p,goal)>2){
+            const x=p.x+Math.sign(goal.x-p.x),y=p.y+Math.sign(goal.y-p.y),t=tileAt(w,x,y);
+            if(t&&!t.barrier&&t.type!=="void"){p.x=x;p.y=y;p.embarked=t.type==="water"}
+          }else delete p.transport;
+        }
+      }else{
+        const child=residents.find(q=>q.ageYears<16&&q.parents.includes(p.id)&&distance(p,q)>4);
+        p.intent=child?"Protecting "+child.name:p.role==="merchant"?"Seeking wealth":"Serving "+home.name;
+        if(child)p.order={x:child.x,y:child.y};
+        if(p.role==="merchant"&&w.ticks%16===0){f.treasury+=1;p.mood=Math.min(100,p.mood+2)}
+        if(p.hunger<30&&home.food<3&&w.ticks%16===0){
+          const dest=w.cities.find(c=>c.food>24&&f.relations[c.factionId]>=0&&!w.factions.find(g=>g.id===c.factionId)?.fallen);
+          if(dest){p.factionId=dest.factionId;p.homeId=dest.id;p.intent="Migrating";remember(w,p,"Migrated to "+dest.name)}
+        }
+      }
+    }
+    if(siege){
+      enemy.siege=(enemy.siege||0)+siege;
+      spark(w,enemy,"⚔ "+enemy.siege,"#ffdb7c");
+      if(enemy.siege>=12+enemy.level*3+(enemy.ramparts?10:0)){
+        const old=enemy.factionId;enemy.siege=0;enemy.factionId=f.id;
+        for(const q of [...w.buildings,...w.people])if((q.cityId===enemy.id||q.homeId===enemy.id)&&q.factionId===old){
+          q.factionId=f.id;if(q.role==="ruler")retire(q);
+        }
+        for(const t of w.tiles)if(t.cityId===enemy.id)t.owner=f.id;
+        pushEvent(w,f.name+" captured "+enemy.name,"danger");spark(w,enemy,"✦","#fff26a");
+      }
+    }
+  }
+}
+
+function yearBook(w){
+  if(w.laws.randomEvents&&w.year%3===0)w.weather={type:["rain","drought","flood","clear"][Math.floor(Math.random()*4)],until:w.ticks+32};
+  for(let i=0;i<w.tiles.length;i++){
+    const t=w.tiles[i],x=i%COLS,y=Math.floor(i/COLS);
+    if(t.type==="void"||t.barrier||stopped(w,{x,y}))continue;
+    if(t.flooded){morph(t,t.flooded);delete t.flooded;continue}
+    if(t.type==="water")continue;
+    const n=tileAt(w,x+(Math.random()<.5?-1:1),y);
+    if(w.weather.type==="flood"&&n?.type==="water"&&!n.flooded&&!t.owner&&Math.random()<.3){t.flooded=t.type;morph(t,"water")}
+    else if(t.type==="meadow"&&Math.random()<.055)morph(t,habitats.includes(n?.type)?n.type:"forest");
+    else if(habitats.includes(n?.type)&&t.type==="forest"&&Math.random()<.06)morph(t,n.type);
+    if(t.type==="volcanic"&&Math.random()<.05)t.fire=.8;
+  }
+  for(const c of w.cities){
+    if(stopped(w,c)||!w.people.some(p=>p.homeId===c.id))continue;
+    c.food=Math.max(0,c.food+(w.weather.type==="drought"?-15:w.weather.type==="rain"?6:0));
+    const tier=Math.min(5,1+Math.floor((w.year-c.founded)/6));
+    for(const b of w.buildings.filter(b=>b.cityId===c.id&&!stopped(w,b))){
+      if(b.level<tier&&c.wood>=1){c.wood--;b.level++;b.health+=25;spark(w,b,"▲ "+b.level,"#abff94")}
+      let {x,y}=b;
+      for(let j=0;j<35&&(x!==c.x||y!==c.y);j++){
+        x+=Math.sign(c.x-x);y+=Math.sign(c.y-y);const t=tileAt(w,x,y);
+        if(!t||t.barrier||t.type==="void")break;t.road=true;
+      }
+    }
+    if(tier>=2&&!w.buildings.some(b=>b.type==="market"&&b.cityId===c.id))addBuilding(w,"market",c.x+1,c.y+2,c.factionId,c.id);
+    if(tier>=3)c.ramparts=true;
+    const neighbor=w.cities.find(q=>q!==c&&distance(q,c)<38&&(q.factionId===c.factionId||w.routes?.some(r=>[r.a,r.b].includes(q.id)&&[r.a,r.b].includes(c.id))));
+    if(neighbor&&tier>=2){
+      let {x,y}=c;
+      while(x!==neighbor.x||y!==neighbor.y){
+        x+=Math.sign(neighbor.x-x);y+=Math.sign(neighbor.y-y);
+        const t=tileAt(w,x,y);if(!t||t.type==="void"||t.barrier)break;t.road=true;
+      }
+    }
+    if(w.year%5===0)spark(w,c,"✦","#ffe370");
+  }
+  const stats=w.factions.map(f=>{
+    const ps=w.people.filter(p=>p.factionId===f.id);
+    const mean=k=>ps.reduce((s,p)=>s+p[k],0)/Math.max(1,ps.length);
+    return {id:f.id,name:f.name,color:f.color,n:ps.length,wealth:Math.round(f.treasury),military:ps.filter(p=>["guard","ruler"].includes(p.role)).reduce((s,p)=>s+p.strength,0),happiness:Math.round(mean("mood")),disease:ps.filter(p=>p.sick||p.curse).length,religion:f.faith||"None"};
+  });
+  const land=[];
+  for(let i=0;i<w.tiles.length;i++)if(w.tiles[i].owner)land.push(i,stats.findIndex(f=>f.id===w.tiles[i].owner));
+  (w.atlas??=[]).push({year:w.year,stats,land,events:w.events.filter(e=>e.year===w.year-1).slice(0,6).map(e=>e.text)});
+  if(w.atlas.length>48)w.atlas.shift();
+}
+export function lensColor(s,key){
+  if(key==="religion")return "hsl("+Array.from(s.religion).reduce((v,c)=>(v*31+c.charCodeAt(0))%360,0)+" 75% 58%)";
+  const ratio=Math.min(1,s[key]/({wealth:60,military:350,happiness:100,disease:Math.max(1,s.n/3)}[key]||1));
+  return "hsl("+(key==="disease"?165-ratio*165:226-ratio*180)+" 85% 55%)";
+}
+

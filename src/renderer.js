@@ -1,3 +1,4 @@
+import {lensColor} from "./engine";
 import { COLS, ROWS, TERRAIN, ROLE_INFO, FACTION_TYPES, brushBounds, clamp, entityAt, getEntity, hash, indexAt } from "./engine";
 
 function pixel(ctx, x, y, w, h, color) {
@@ -112,8 +113,8 @@ function drawPerson(ctx, person, faction, tileW, tileH, selected, claimTime = 20
   const phase = (person.animTick || 0) % 4, walking = Boolean(person.moving), bob = walking ? (phase % 2 ? -scale * .45 : 0) : phase === 0 ? -scale * .18 : 0;
   const y = Math.round((person.y + .72) * tileH + bob), step = walking && phase % 2 ? scale : 0;
   const species = person.species || faction?.type;
-  const skin = species === "aether" ? "#83a858" : species === "cinder" ? "#c8895f" : species === "tide" ? "#efd0a5" : "#d8a16f";
-  const outfit = faction?.color || "#ded6b5";
+  const skin = person.curse==="stone"?"#909399":person.curse==="undead"?"#a6da65":person.curse==="wolf"?"#996342":species === "aether" ? "#83a858" : species === "cinder" ? "#c8895f" : species === "tide" ? "#efd0a5" : "#d8a16f";
+  const outfit = person.hue!=null?"hsl("+person.hue+" 65% 56%)":faction?.color || "#ded6b5";
   const dark = faction ? (FACTION_TYPES[faction.type]?.dark || "#35473a") : "#2d382f";
   if (selected) {
     ctx.strokeStyle = "#fff3a3"; ctx.lineWidth = 1;
@@ -178,7 +179,17 @@ function drawCreature(ctx, creature, tileW, tileH, selected) {
   const s = Math.max(1, Math.floor(Math.min(tileW, tileH) / 6)) * (creature.isGiant ? 1.4 : 1), y = (creature.y + .65) * tileH - (phase === 1 ? s : 0);
   if (selected) { ctx.strokeStyle = "#fff3a3"; ctx.lineWidth = 1; ctx.strokeRect(x - 5 * s, y - 7 * s, 10 * s, 9 * s); }
   const body = (color, dark, long = false) => { pixel(ctx, x - 4 * s, y - 3 * s, (long ? 7 : 6) * s, 4 * s, color); pixel(ctx, x + 2 * s, y - 5 * s, 3 * s, 4 * s, color); pixel(ctx, x + 4 * s, y - 4 * s, s, s, dark); pixel(ctx, x - 3 * s, y + (phase % 2 ? 0 : s), s, 2 * s, dark); pixel(ctx, x + s, y + (phase % 2 ? s : 0), s, 2 * s, dark); };
-  if (creature.type === "moth") { pixel(ctx, x - 3 * s, y - 3 * s - phase * .3 * s, 3 * s, 3 * s, "#f2d97b"); pixel(ctx, x, y - 3 * s + phase * .3 * s, 3 * s, 3 * s, "#d4a9ef"); pixel(ctx, x - .5 * s, y - 2 * s, s, 4 * s, "#493e35"); }
+  if(["dragon","titan","serpent","elemental"].includes(creature.type)){
+    const color={dragon:"#ff6536",titan:"#b79c78",serpent:"#52e3bf",elemental:"#a589ff"}[creature.type];
+    body(color,"#241630",true);
+    for(let i=0;i<6;i++){
+      if(creature.type==="dragon")pixel(ctx,x-(i+2)*s,y-(i+4+phase%2)*s,s*2,s*(i+1),color);
+      if(creature.type==="serpent")pixel(ctx,x-(i+3)*s,y+s*Math.sin(i+phase),2*s,2*s,color);
+      if(creature.type==="titan")pixel(ctx,x-3*s,y-(i+3)*s,6*s,2*s,color);
+      if(creature.type==="elemental")pixel(ctx,x+5*s*Math.cos(i+phase),y+s*(5*Math.sin(i+phase)-2),s,s,"#fff6af");
+    }
+    pixel(ctx,x+3*s,y-4*s,s,s,"#fff295");
+  }else if (creature.type === "moth") { pixel(ctx, x - 3 * s, y - 3 * s - phase * .3 * s, 3 * s, 3 * s, "#f2d97b"); pixel(ctx, x, y - 3 * s + phase * .3 * s, 3 * s, 3 * s, "#d4a9ef"); pixel(ctx, x - .5 * s, y - 2 * s, s, 4 * s, "#493e35"); }
   else if (creature.type === "raider") { pixel(ctx, x - 3 * s, y - 5 * s, 6 * s, 6 * s, "#6db2c8"); pixel(ctx, x - 2 * s, y - 7 * s, 4 * s, 3 * s, "#bcebf3"); pixel(ctx, x - s, y - 6 * s, s, s, "#172832"); pixel(ctx, x + s, y - 6 * s, s, s, "#172832"); }
   else if (creature.type === "fish") { pixel(ctx, x - 3 * s, y - 2 * s, 6 * s, 4 * s, "#5db7c8"); pixel(ctx, x - 5 * s, y - 3 * s, 2 * s, 6 * s, "#428aa6"); pixel(ctx, x + 2 * s, y - s, s, s, "#172b36"); }
   else if (creature.type === "rabbit") { body("#c9c2ad", "#5c5549"); pixel(ctx, x + 2 * s, y - 8 * s, s, 4 * s, "#c9c2ad"); pixel(ctx, x + 4 * s, y - 8 * s, s, 4 * s, "#c9c2ad"); pixel(ctx, x - 5 * s, y - 3 * s, 2 * s, 2 * s, "#eee8d9"); }
@@ -217,6 +228,8 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
   const originX = width / 2 - camera.x * tileW, originY = height / 2 - camera.y * tileH;
   ctx.translate(originX, originY);
   const factionMap = Object.fromEntries(world.factions.map((f) => [f.id, f]));
+  const colors={};
+  if(world.lens)for(const s of world.atlas?.at(-1)?.stats||[])colors[s.id]=lensColor(s,world.lens);
   for (let y = 0; y < ROWS; y += 1) for (let x = 0; x < COLS; x += 1) {
     const tile = world.tiles[indexAt(x, y)], terrain = TERRAIN[tile.type], noise = hash(x, y, world.seed);
     pixel(ctx, x * tileW, y * tileH, Math.ceil(tileW + .4), Math.ceil(tileH + .4), noise > .58 ? terrain.alt : terrain.color);
@@ -225,6 +238,8 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
     if (camera.zoom >= 1.2) drawTerrainDetail(ctx, tile.type, x * tileW, y * tileH, tileW, tileH, noise);
     if (tile.plague > .2) { ctx.globalAlpha = .45; pixel(ctx, x * tileW, y * tileH, tileW, tileH, "#7aa341"); ctx.globalAlpha = 1; }
     if (tile.fire > 0) { pixel(ctx, x * tileW + tileW * .2, y * tileH + tileH * .35, tileW * .28, tileH * .55, "#ffcf46"); pixel(ctx, x * tileW + tileW * .4, y * tileH + tileH * .18, tileW * .4, tileH * .75, "#e84f32"); }
+    if(tile.road)pixel(ctx,x*tileW,y*tileW+tileW*.35,tileW+1,tileW*.4,tile.type==="water"?"#ca8545":"#c7ae7b");
+    if(colors[tile.owner]){ctx.globalAlpha=.82;pixel(ctx,x*tileW,y*tileW,tileW+1,tileW+1,colors[tile.owner]);ctx.globalAlpha=1}
     if (tile.barrier) drawBarrier(ctx, world, x, y, tileW, tileH);
     if (tile.flash > 0) { ctx.globalAlpha = tile.flash * .5; pixel(ctx, x * tileW, y * tileH, tileW + 1, tileH + 1, "#fff6b0"); ctx.globalAlpha = 1; }
   }
@@ -255,7 +270,17 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
     ctx.font = `${Math.max(5, Math.min(9, tileW * 1.05))}px ui-monospace,monospace`;
     for (const [label, lx, ly] of oceanLabels) { const px = (world.bounds.x + lx * world.bounds.width) * tileW, py = (world.bounds.y + ly * world.bounds.height) * tileH; ctx.fillStyle = "rgba(146,207,224,.5)"; ctx.fillText(label, px, py); }
   }
-  if (camera.zoom >= 1.05) for (const building of world.buildings) drawBuilding(ctx, building, factionMap[building.factionId], tileW, tileH);
+  if (camera.zoom >= 1.05) for (const building of world.buildings) {
+    const x=(building.x+.5)*tileW,y=(building.y+.5)*tileW;
+    ctx.save();ctx.translate(x,y);
+    const k=1+(building.level-1)*.16;
+    ctx.scale(k,k*Math.min(1,(world.ticks-(building.began??-20)+1)/8));ctx.translate(-x,-y);
+    drawBuilding(ctx,building,factionMap[building.factionId],tileW,tileH);
+    if(building.type==="market")for(let i=0;i<6;i++)pixel(ctx,x+(i-3)*tileW/5,y-tileW*.4,tileW/5+.5,tileW*.35,i%2?"#fff0bb":"#e44846");
+    if(building.type==="hall"&&building.level>=3)for(const sign of [-1,1])pixel(ctx,x+sign*tileW*.5,y-tileW,tileW*.27,tileW,"#ebe0ba");
+    for(let i=0;i<building.level;i++)pixel(ctx,x-5+i*2,y+tileW*.5,1.6,2,"#ffdb6d");
+    ctx.restore();
+  }
   if (camera.zoom >= 1.02) for (const vehicle of world.vehicles || []) drawVehicle(ctx, vehicle, factionMap[vehicle.factionId], tileW, tileH, selectedRef?.type === "vehicle" && selectedRef.id === vehicle.id);
   if (camera.zoom >= 1.15) for (const creature of world.creatures) drawCreature(ctx, creature, tileW, tileH, selectedRef?.type === "creature" && selectedRef.id === creature.id);
   if (camera.zoom >= 1.12) for (const person of world.people) drawPerson(ctx, person, factionMap[person.factionId], tileW, tileH, selectedRef?.type === "person" && selectedRef.id === person.id, world.claimTime || 20);
@@ -316,6 +341,22 @@ export function drawWorld(canvas, world, hovered, brush, selectedRef, camera = {
   if(selectedTool==="revive"){
     ctx.fillStyle="#fff4af";ctx.font="bold 16px sans-serif";ctx.textAlign="center";
     for(const p of world.graves||[])ctx.fillText("†",...point(p));
+  }
+  for(const c of world.cities)if(c.ramparts){
+    ctx.strokeStyle="#ede2b1aa";ctx.lineWidth=2;ctx.setLineDash([6,2]);ctx.strokeRect((c.x-3)*tileW,(c.y-3)*tileW,tileW*7,tileW*7);ctx.setLineDash([]);
+  }
+  for(const p of world.people)if(p.curse||p.embarked||p.order&&p.intent?.startsWith("General")){
+    ctx.fillStyle="#ffeda5";ctx.font="bold 13px system-ui";ctx.fillText(p.embarked?"⚓":p.curse==="wolf"?"☾":p.curse==="stone"?"◆":p.curse?"☠":"⚑",p.x*tileW,p.y*tileW-6);
+  }
+  for(const fx of world.sparks||[]){
+    const [x,y]=point(fx),a=(world.ticks-fx.start)/6;
+    ctx.globalAlpha=1-a;ctx.font="bold 13px monospace";ctx.strokeStyle="#161224";ctx.lineWidth=3;ctx.fillStyle=fx.color;
+    ctx.strokeText(fx.label,x,y-9-a*24);ctx.fillText(fx.label,x,y-9-a*24);
+    for(let i=0;i<7;i++)pixel(ctx,x+Math.cos(i*3)*a*20,y+Math.sin(i*3)*a*20,2,2,fx.color);
+    ctx.globalAlpha=1;
+  }
+  if(world.weather.type==="rain"||world.weather.type==="flood"||world.season===3){
+    for(let i=0;i<180;i++)pixel(ctx,(i*317%COLS)*tileW,((i*71+world.ticks*2)%ROWS)*tileW,1,world.season===3?2:6,world.season===3?"#ffffff99":"#9feaff88");
   }
   if(hovered&&["stasis","singularity","revive","fuse","clearField"].includes(selectedTool))ring(hovered,brush,"#ffefbe","#fff3b514");
   ctx.restore();
