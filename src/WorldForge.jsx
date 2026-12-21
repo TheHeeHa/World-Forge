@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as IconSet from "lucide-react";
 import {
   shapeWorld, lensColor, syncRealms, rewind, depth, power, revolt, reunite, chooseLeader, COLS, ROWS, YEAR_TICKS, TERRAIN, ROLE_INFO, FACTION_TYPES, CREATURE_TYPES, VEHICLE_TYPES, TRAIT_OPTIONS, ANIMAL_TRAIT_OPTIONS, EQUIPMENT_CATALOG, TOOLS, TOOL_GROUPS,
-  assignJob, applyTool, assignVehicle, buildingName, clamp, createWorld, effectiveLaw, entityAt, getEntity, normalizeWorld,
+  kingdomNameTaken, assignJob, applyTool, assignVehicle, buildingName, clamp, createWorld, effectiveLaw, entityAt, getEntity, normalizeWorld,
   controlPossessed, declareWar, makePeace, personStatuses, simulateWorld, tileAt, worldStats,
 } from "./engine";
 import { drawWorld } from "./renderer";
@@ -137,7 +137,7 @@ function Dossier({ world, entityRef, onClose, onChange, onInspect, onFollow, fol
   const city = entity.homeId ? world.cities.find((c) => c.id === entity.homeId) : entity.cityId ? world.cities.find((c) => c.id === entity.cityId) : null;
   const setValue = (key, value) => { entity[key] = value; onChange(); };
   const toggleTrait = (trait) => { const has = entity.traits.includes(trait), bonuses = { Genius: ["intelligence", 20], Strong: ["strength", 20], Fast: ["speed", 20], Lucky: ["luck", 20] }; entity.traits = has ? entity.traits.filter((item) => item !== trait) : [...entity.traits, trait]; if (bonuses[trait]) { const [key, amount] = bonuses[trait]; entity[key] = clamp(entity[key] + (has ? -amount : amount), 0, 150); } if (trait === "Immortal") entity.immortal = !has; if (trait === "Regeneration") entity.regeneration = !has; if (trait === "Giant") entity.isGiant = !has; onChange(); };
-  const rename = () => { const current = entity.name || entity.customName || title, next = prompt("Rename this:", current)?.trim(); if (!next) return; if (entityRef.type === "tile") entity.customName = next.slice(0, 40); else entity.name = next.slice(0, 40); onChange(); };
+  const rename = () => { const current = entity.name || entity.customName || title, next = prompt("Rename this:", current)?.trim(); if (!next) return; if (entityRef.type === "faction" && kingdomNameTaken(world, next.slice(0,40), entity)) { alert("A living or fallen kingdom already has that name. Choose another name."); return; } if (entityRef.type === "tile") entity.customName = next.slice(0, 40); else entity.name = next.slice(0, 40); onChange(); };
   const toggleAnimalTrait = (trait) => {
     entity.traits ||= [];
     const has = entity.traits.includes(trait), bonuses = { Genius: ["intelligence", 20], Strong: ["strength", 20], Fast: ["speed", 20], Lucky: ["luck", 20] };

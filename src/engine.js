@@ -170,13 +170,22 @@ function allNamed(world) {
   return [...(world.factions || []), ...(world.cities || []), ...(world.people || []), ...(world.creatures || []), ...(world.buildings || []), ...(world.vehicles || [])];
 }
 
-function uniqueName(world, makeName, extra = []) {
-  const used = new Set(allNamed(world).concat(extra).map((item) => item.name?.toLowerCase()).filter(Boolean));
+export const nameKey = name => (name || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+export function kingdomNameTaken(world, name, except) {
+  return world.factions.some(f => f !== except && nameKey(f.name) === nameKey(name));
+}
+
+function uniqueName(world, makeName, extra = [], repeatChance = 0) {
+  if (repeatChance && hash(world.nextId, 907, world.seed) < repeatChance) return makeName(world.nextId, 0);
+  const used = new Set(allNamed(world).concat(extra).map((item) => nameKey(item.name)).filter(Boolean));
   for (let attempt = 0; attempt < 250; attempt += 1) {
     const candidate = makeName(world.nextId + attempt, attempt);
-    if (!used.has(candidate.toLowerCase())) return candidate;
+    if (!used.has(nameKey(candidate))) return candidate;
   }
-  return `${makeName(world.nextId, 0)} ${world.nextId}`;
+  const base = makeName(world.nextId, 0);
+  let i = 2;
+  while (used.has(nameKey(base+" "+i))) i++;
+  return base+" "+i;
 }
 
 // Draw each part independently, avoiding recent repeats across the map.
@@ -190,7 +199,7 @@ function named(world, group, templates, items) {
       const fresh = list.filter(word => !recent.has(word.toLowerCase()));
       return pick(fresh.length ? fresh : list, 23 + offset);
     });
-  }, items);
+  }, items, group === 83 ? 0 : group === 71 ? 1 : .02);
 }
 const nameParts = {
   root: "Val Kor Mir Tal Oth Zeph Lys Dar Sen Il Or Vey Thal Kai Ael Nor Rhun Sol Is Cal Az Ty Mar Kel Yav Ul Raen".split(" "),
@@ -215,18 +224,12 @@ function kingdomColor(world) {
 }
 
 function allianceName(world) {
-  const seedOffset = Math.abs(Math.floor(world.seed * 347));
-  const used = new Set((world.diplomacy?.alliances || []).map((item) => item.name.toLowerCase()));
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const candidate = named(world, 91 + attempt, ["@flag @pact","Pact of the @hue @sign","@sign @pact","@root@end Accord"], world.diplomacy?.alliances || []);
-    if (!used.has(candidate.toLowerCase())) return candidate;
-  }
-  return `World Alliance ${world.nextId}`;
+  return named(world, 91, ["@flag @pact","Pact of the @hue @sign","@sign @pact","@root@end Accord"], world.diplomacy?.alliances || []);
 }
 
 function creatureName(world, type) {
   const species = CREATURE_TYPES[type]?.name || (type === "raider" ? "Starling Raider" : "Creature"), seedOffset = Math.abs(Math.floor(world.seed * 431));
-  return uniqueName(world, (n, attempt) => `${ANIMAL_NAMES[(n + attempt + seedOffset) % ANIMAL_NAMES.length]} the ${species}`);
+  return `${ANIMAL_NAMES[(world.nextId + seedOffset) % ANIMAL_NAMES.length]} the ${species}`;
 }
 
 function vehicleName(world, faction, type) {
@@ -514,8 +517,12 @@ export function normalizeWorld(input) {
   for (const building of world.buildings) { building.name ||= uniqueBuildingName(world, building.type, building.cityId); building.productionProgress ??= 0; }
   for (const vehicle of world.vehicles) vehicle.name ||= `${VEHICLE_TYPES[vehicle.type]?.name || "Vehicle"} ${vehicle.id}`;
   for (const tile of world.tiles) { tile.barrier ??= 0; tile.cityId ??= null; }
-  const seenNames = new Set(), keepOrReplace = (item, replacement) => { const key = item.name?.toLowerCase(); if (!key || seenNames.has(key)) item.name = replacement(); seenNames.add(item.name.toLowerCase()); };
-  for (const faction of world.factions) keepOrReplace(faction, () => kingdomName(world));
+  const seenNames = new Set();
+  for (const faction of world.factions) {
+    if (!nameKey(faction.name) || seenNames.has(nameKey(faction.name))) faction.name = kingdomName(world);
+    seenNames.add(nameKey(faction.name));
+  }
+  const keepOrReplace = (item, replacement) => { if (!nameKey(item.name)) item.name = replacement(); };
   for (const city of world.cities) keepOrReplace(city, () => placeName(world));
   for (const person of world.people) keepOrReplace(person, () => personName(world, person.gender, inheritedSurname(world, person.parents)));
   for (const creature of world.creatures) keepOrReplace(creature, () => creatureName(world, creature.type));
@@ -577,7 +584,7 @@ function personName(world, gender = "Nonbinary", inherited = null) {
   const seedOffset = Math.abs(Math.floor(world.seed * 811));
   const recent = new Set(world.people.slice(-10).map(p => p.name?.split(" ")[0]));
   const firstNames = namesForGender(gender).filter(name => !recent.has(name));
-  return uniqueName(world, (n, attempt) => `${firstNames[Math.floor(hash(n, attempt+51, world.seed) * firstNames.length) % firstNames.length]} ${inherited || LAST[(n * 13 + Math.floor(n / firstNames.length) + attempt + seedOffset * 3) % LAST.length]}`);
+  return uniqueName(world, (n, attempt) => `${firstNames[Math.floor(hash(n, attempt+51, world.seed) * firstNames.length) % firstNames.length]} ${inherited || LAST[(n * 13 + Math.floor(n / firstNames.length) + attempt + seedOffset * 3) % LAST.length]}`, [], .02);
 }
 
 function repairGeneratedPersonName(world, person) {
